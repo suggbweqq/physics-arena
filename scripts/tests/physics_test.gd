@@ -1,0 +1,120 @@
+extends Node
+## Real Godot 4.3 Headless Physics Test Suite for PHYSICS ARENA
+
+var _failed: int = 0
+var _passed: int = 0
+
+func _check(cond: bool, label: String) -> void:
+	if cond:
+		_passed += 1
+		print("  [PASS] ", label)
+	else:
+		_failed += 1
+		print("  [FAIL] ", label)
+
+func _ready() -> void:
+	print("=== PHYSICS ARENA — PHYSICS TEST SUITE ===")
+	var col := ArenaCollision.new()
+	col.setup("sky_islands")
+	var dt := 1.0 / 60.0
+
+	# 1. Landing & gravity on Sky Islands core
+	var p := PlayerPhysics.new()
+	p.configure(1, 0, "Tester", "nova_titan", 0, "none", Vector3(0, 3.0, 0), 3)
+	for i in range(60):
+		p.step(col, i * dt, dt)
+	_check(p.grounded, "Lands and stabilizes on Sky Islands dais")
+	_check(absf(p.pos.y - 0.7) < 0.08, "Dais surface height exact (got %.3f)" % p.pos.y)
+
+	# 2. Horizontal acceleration & deceleration
+	var start_x := p.pos.x
+	p.in_move = Vector2(1, 0)
+	for i in range(30):
+		p.step(col, 1.0 + i * dt, dt)
+	_check(p.pos.x > start_x + 2.0, "Accelerates rightward cleanly")
+	p.in_move = Vector2.ZERO
+	for i in range(25):
+		p.step(col, 1.5 + i * dt, dt)
+	_check(Vector2(p.vel.x, p.vel.z).length() < 0.8, "Decelerates smoothly with ground friction")
+
+	# 3. Jump + air height
+	var base_y := p.pos.y
+	p.in_jump_held = true
+	p.in_jump_pressed = true
+	var peak_y := base_y
+	for i in range(40):
+		p.step(col, 2.0 + i * dt, dt)
+		peak_y = maxf(peak_y, p.pos.y)
+	_check(peak_y > base_y + 2.1, "Jump reaches crisp vertical height (peak delta=%.2f)" % (peak_y - base_y))
+
+	# 4. Functional crouch/slide burst
+	p.configure(1, 0, "Slider", "kuro_ninja", 0, "none", Vector3(0, 0.75, 0), 3)
+	for i in range(10): p.step(col, i * dt, dt)
+	p.in_move = Vector2(0, 1)
+	p.in_slide_pressed = true
+	var s_ev := p.step(col, 0.5, dt)
+	_check(bool(s_ev["slid"]), "Slide triggers properly")
+	_check(p.vel.z > GameConfig.MOVE_SPEED + 2.0, "Slide gives genuine burst speed (vz=%.2f)" % p.vel.z)
+
+	# 5. Knockback -> Ragdoll -> Recovery
+	p.apply_knockback(Vector3(16.0, 9.0, 0.0), 2, false)
+	_check(p.ragdoll_timer > 0.3, "Heavy knockback triggers active ragdoll tumble")
+	for i in range(100):
+		p.step(col, 1.0 + i * dt, dt)
+	_check(p.ragdoll_timer <= 0.0, "Recovers cleanly from ragdoll")
+
+	# 6. Titan Barrier absorbs knockback
+	p.configure(1, 0, "Titan", "nova_titan", 0, "none", Vector3(0, 0.75, 0), 3)
+	p.in_ability_pressed = true
+	var ab_ev := p.step(col, 0.1, dt)
+	_check(ab_ev["ability"] == "titan" and p.shield_timer > 1.0, "Titan Aegis Dome activates")
+	var hurt := p.apply_knockback(Vector3(20, 10, 0), 2, true)
+	_check(not hurt and p.vel.x < 5.0, "Titan Aegis Dome blocks heavy knockback & ragdoll")
+
+	# 7. Moving platform carry
+	var mp: Dictionary = col.moving_platforms[0]
+	var mp0 := col.get_moving_platform_pos(mp, 0.0)
+	var mp_p := PlayerPhysics.new()
+	mp_p.configure(1, 0, "Rider", "vex_phantom", 0, "none", mp0 + Vector3(0, mp["size"].y * 0.5 + 0.05, 0), 3)
+	for i in range(45):
+		mp_p.step(col, i * dt, dt)
+	_check(mp_p.pos.distance_to(mp0) > 1.2, "Moving platform carries player dynamically")
+
+	# 8. Jump pad boost
+	var pad: Dictionary = col.jump_pads[0]
+	var jp := PlayerPhysics.new()
+	jp.configure(1, 0, "Jumper", "vex_phantom", 0, "none", pad["pos"] + Vector3(0, 0.1, 0), 3)
+	var j_ev := jp.step(col, 0.1, dt)
+	_check(bool(j_ev["hit_pad"]) and jp.vel.y > 14.0, "Jump pad launches player upward")
+
+	# 9. Throwable bomb, bounce, sticky, freeze
+	for k in ["bomb", "bounce", "sticky", "freeze"]:
+		var it := ThrowableItem.new()
+		it.setup(1, k, 1, Vector3(0, 3.0, 0), Vector3(1, 0, 0))
+		var popped := false
+		for i in range(220):
+			if it.step(col, i * dt, dt):
+				popped = true
+				break
+		_check(popped, "Throwable '%s' simulates and detonates properly" % k)
+
+	# 10. All 3 maps load, have 10 spawns, and ring-out triggers KO
+	for m in MapDB.MAPS:
+		var mc := ArenaCollision.new()
+		mc.setup(m["id"])
+		_check(m["spawns"].size() >= 10, "Map '%s' provides 10 multiplayer spawns" % m["id"])
+		var kp := PlayerPhysics.new()
+		kp.configure(1, 0, "Drop", "nova_titan", 0, "none", Vector3(45, -1, 45), 1)
+		var ko_seen := false
+		for i in range(180):
+			if kp.step(mc, i * dt, dt)["ko"]:
+				ko_seen = true
+				break
+		_check(ko_seen, "Map '%s' ring-out hazard eliminates fallen player" % m["id"])
+
+	print("=== SUMMARY: %d passed, %d failed ===" % [_passed, _failed])
+	if _failed == 0:
+		print("ALL_PHYSICS_TESTS_PASSED")
+		get_tree().quit(0)
+	else:
+		get_tree().quit(1)

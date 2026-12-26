@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: physics-arena-server
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: GODOT_PORT
+        value: "9090"
+      - key: STATUS_FILE
+        value: /app/status.json

@@ -1,0 +1,384 @@
+class_name MapBuilder
+extends Node3D
+## Builds vibrant, detailed stylized 3D environments for Sky Islands, Volcano Arena & Cloud Kingdom
+## directly from MapDB so visuals match ArenaCollision 1:1.
+
+var _moving_nodes: Array = [] # [{ node, data }]
+var _bumper_nodes: Array = [] # [{ node, data }]
+var _hazard_mat: StandardMaterial3D
+var _hazard_uv_speed: Vector2 = Vector2.ZERO
+var _ambient_props: Array[Node3D] = []
+var _king_ring: Node3D
+var _textures: Dictionary = {}
+
+func _load_tex(key: String) -> Texture2D:
+	if _textures.has(key):
+		return _textures[key]
+	var path := "res://assets/textures/tex_%s.png" % key
+	if ResourceLoader.exists(path):
+		var t: Texture2D = load(path)
+		_textures[key] = t
+		return t
+	return null
+
+func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnvironment, sun: DirectionalLight3D) -> void:
+	for c in get_children():
+		c.queue_free()
+	_moving_nodes.clear()
+	_bumper_nodes.clear()
+	_ambient_props.clear()
+
+	var m := MapDB.get_map(map_id)
+	var shadows_on := bool(SaveSystem.data.get("shadows_enabled", true))
+
+	# Sky, Lighting & Atmosphere
+	var env := Environment.new()
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = m["sky_top"]
+	sky_mat.sky_horizon_color = m["sky_horizon"]
+	sky_mat.ground_horizon_color = m["sky_horizon"]
+	sky_mat.ground_bottom_color = m["sky_top"].darkened(0.35)
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = m["ambient_color"]
+	env.ambient_light_energy = float(m["ambient_energy"])
+	env.fog_enabled = true
+	env.fog_light_color = m["fog_color"]
+	env.fog_density = 0.0085
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	world_env.environment = env
+
+	sun.light_color = m["sun_color"]
+	sun.light_energy = float(m["sun_energy"])
+	sun.shadow_enabled = shadows_on
+	sun.rotation_degrees = Vector3(-48, 36, 0)
+
+	# 1. Static platforms matching ArenaCollision
+	for plat in collision.platforms:
+		_create_platform_mesh(plat, m["theme"])
+
+	# 2. Moving platforms
+	for mp in collision.moving_platforms:
+		var node := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = mp["size"]
+		node.mesh = bm
+		var mat := _tex_mat("moving", Vector3(2, 1, 2), 0.35)
+		mat.emission_enabled = true
+		mat.emission = Color(0.14, 0.65, 0.95)
+		mat.emission_energy_multiplier = 0.25
+		node.material_override = mat
+		node.position = mp["base"]
+		add_child(node)
+		_moving_nodes.append({"node": node, "data": mp})
+
+	# 3. Jump pads
+	for pad in collision.jump_pads:
+		var pnode := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = float(pad["radius"])
+		cm.bottom_radius = float(pad["radius"]) * 1.12
+		cm.height = 0.22
+		pnode.mesh = cm
+		var pmat := _tex_mat("jumppad", Vector3(1, 1, 1), 0.25)
+		pmat.emission_enabled = true
+		pmat.emission = Color(1.0, 0.52, 0.72)
+		pmat.emission_energy_multiplier = 0.45
+		pnode.material_override = pmat
+		pnode.position = pad["pos"] + Vector3(0, 0.08, 0)
+		add_child(pnode)
+
+	# 4. Bumpers (glowing orbs or giant pink donut bumper matching ref #1!)
+	for b in collision.bumpers:
+		var bnode := Node3D.new()
+		var br: float = float(b["radius"])
+		var bm_inst := MeshInstance3D.new()
+		if b.get("visual", "") == "donut":
+			var tm := TorusMesh.new()
+			tm.inner_radius = br * 0.42
+			tm.outer_radius = br
+			bm_inst.mesh = tm
+			bm_inst.rotation_degrees = Vector3(25, 0, 0)
+			var dmat := StandardMaterial3D.new()
+			dmat.albedo_color = Color(1.0, 0.36, 0.72)
+			dmat.roughness = 0.22
+			dmat.emission_enabled = true
+			dmat.emission = Color(1.0, 0.25, 0.62)
+			dmat.emission_energy_multiplier = 0.32
+			bm_inst.material_override = dmat
+		else:
+			var sm := SphereMesh.new()
+			sm.radius = br
+			sm.height = br * 2.0
+			bm_inst.mesh = sm
+			var smat := StandardMaterial3D.new()
+			smat.albedo_color = Color(1.0, 0.46, 0.16)
+			smat.emission_enabled = true
+			smat.emission = Color(1.0, 0.32, 0.08)
+			smat.emission_energy_multiplier = 0.45
+			bm_inst.material_override = smat
+		bnode.add_child(bm_inst)
+		bnode.position = b["pos"]
+		add_child(bnode)
+		_bumper_nodes.append({"node": bnode, "data": b})
+
+	# 5. Wind zone visual swirls
+	for wz in collision.wind_zones:
+		var wn := MeshInstance3D.new()
+		var wt := TorusMesh.new()
+		wt.inner_radius = float(wz["radius"]) * 0.72
+		wt.outer_radius = float(wz["radius"]) * 0.92
+		wn.mesh = wt
+		var wmat := StandardMaterial3D.new()
+		wmat.albedo_color = Color(0.75, 0.96, 1.0, 0.42)
+		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		wn.material_override = wmat
+		wn.position = wz["pos"]
+		add_child(wn)
+		_ambient_props.append(wn)
+
+	# 6. Hazard sea / lava / cloud bed
+	_build_hazard(m)
+
+	# 7. Map-specific rich decorative scenery (trees, fences, lava boulders, clouds, stands!)
+	match m["theme"]:
+		"sunny": _decorate_sky_islands()
+		"volcano": _decorate_volcano()
+		"sunset": _decorate_cloud_kingdom()
+
+	# 8. King of the Arena glowing control beacon ring (hidden unless mode == king_arena)
+	_king_ring = Node3D.new()
+	var kr_mesh := MeshInstance3D.new()
+	var ktm := TorusMesh.new()
+	ktm.inner_radius = 2.75
+	ktm.outer_radius = 3.25
+	kr_mesh.mesh = ktm
+	var kmat := StandardMaterial3D.new()
+	kmat.albedo_color = Color(1.0, 0.84, 0.16)
+	kmat.emission_enabled = true
+	kmat.emission = Color(1.0, 0.78, 0.12)
+	kmat.emission_energy_multiplier = 1.6
+	kmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	kr_mesh.material_override = kmat
+	kr_mesh.scale = Vector3(1, 0.35, 1)
+	_king_ring.add_child(kr_mesh)
+	var pillar := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 2.6
+	pm.bottom_radius = 2.9
+	pm.height = 9.0
+	pillar.mesh = pm
+	var pmat2 := StandardMaterial3D.new()
+	pmat2.albedo_color = Color(1.0, 0.88, 0.28, 0.16)
+	pmat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pmat2.cull_mode = BaseMaterial3D.CULL_DISABLED
+	pillar.material_override = pmat2
+	pillar.position = Vector3(0, 4.5, 0)
+	_king_ring.add_child(pillar)
+	_king_ring.visible = false
+	add_child(_king_ring)
+
+func _create_platform_mesh(plat: Dictionary, theme: String) -> void:
+	var shape: String = plat["shape"]
+	var tex_key: String = plat.get("tex", "cobble")
+	var inst := MeshInstance3D.new()
+	if shape == "cylinder":
+		var r: float = float(plat["radius"])
+		var h: float = float(plat["height"])
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = r * 0.88
+		cm.height = h
+		cm.radial_segments = 24
+		inst.mesh = cm
+		inst.material_override = _tex_mat(tex_key, Vector3(r * 0.35, r * 0.35, 1), 0.72)
+		inst.position = plat["pos"]
+		add_child(inst)
+		# Cliff/grass decorative skirt underneath for floating island charm
+		var skirt := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = r * 0.90
+		sm.bottom_radius = r * 0.32
+		sm.height = h * 1.65
+		sm.radial_segments = 16
+		skirt.mesh = sm
+		var skirt_tex: String = plat.get("trim_tex", "cliff")
+		if theme == "sunset":
+			skirt_tex = "rune_stone"
+		skirt.material_override = _tex_mat(skirt_tex, Vector3(2, 2, 1), 0.85)
+		skirt.position = plat["pos"] + Vector3(0, -h * 1.25, 0)
+		add_child(skirt)
+	else:
+		var sz: Vector3 = plat["size"]
+		var bm := BoxMesh.new()
+		bm.size = sz
+		inst.mesh = bm
+		inst.material_override = _tex_mat(tex_key, Vector3(sz.x * 0.25, sz.z * 0.25, 1), 0.72)
+		inst.position = plat["pos"]
+		add_child(inst)
+
+func _build_hazard(m: Dictionary) -> void:
+	var htype: String = m.get("hazard_type", "water")
+	var hy: float = float(m.get("hazard_y", -3.5))
+	var plane := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(220, 220)
+	plane.mesh = pm
+	_hazard_mat = StandardMaterial3D.new()
+	if htype == "lava":
+		_hazard_mat.albedo_texture = _load_tex("lava")
+		_hazard_mat.emission_enabled = true
+		_hazard_mat.emission_texture = _load_tex("lava")
+		_hazard_mat.emission_energy_multiplier = 1.25
+		_hazard_mat.uv1_scale = Vector3(14, 14, 1)
+		_hazard_uv_speed = Vector2(0.06, 0.04)
+	elif htype == "water":
+		_hazard_mat.albedo_texture = _load_tex("water")
+		_hazard_mat.roughness = 0.22
+		_hazard_mat.uv1_scale = Vector3(22, 22, 1)
+		_hazard_uv_speed = Vector2(0.09, 0.05)
+	else:
+		_hazard_mat.albedo_color = Color(1.0, 0.74, 0.42)
+		_hazard_mat.emission_enabled = true
+		_hazard_mat.emission = Color(0.95, 0.54, 0.26)
+		_hazard_mat.emission_energy_multiplier = 0.35
+		_hazard_uv_speed = Vector2(0.02, 0.01)
+	plane.material_override = _hazard_mat
+	plane.position = Vector3(0, hy, 0)
+	add_child(plane)
+
+func _decorate_sky_islands() -> void:
+	# Stylized palm trees on outer petals
+	var tree_spots := [
+		Vector3(13.8, 0.0, 2.2), Vector3(-13.8, 0.0, -2.2),
+		Vector3(7.6, 0.0, -11.8), Vector3(-7.6, 0.0, 11.8),
+	]
+	for tp in tree_spots:
+		_add_palm_tree(tp)
+	# Fluffy white sky clouds drifting in background
+	for i in range(10):
+		var ang := i * TAU / 10.0
+		_add_cloud_puff(Vector3(cos(ang) * 34.0, randf_range(5.0, 13.0), sin(ang) * 34.0), Color(1, 1, 1, 0.92), randf_range(2.6, 4.4))
+	# Cute wooden corner posts around center dais
+	for i in range(6):
+		var a := i * TAU / 6.0 + 0.3
+		var post := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.16; cm.bottom_radius = 0.18; cm.height = 0.85
+		post.mesh = cm
+		post.material_override = _tex_mat("wood", Vector3(1, 1, 1), 0.8)
+		post.position = Vector3(cos(a) * 8.1, 0.42, sin(a) * 8.1)
+		add_child(post)
+
+func _decorate_volcano() -> void:
+	# Distant jagged volcanic rock spires glowing around the caldera
+	for i in range(12):
+		var ang := i * TAU / 12.0
+		var r := randf_range(24.0, 36.0)
+		var spire := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = randf_range(1.2, 2.8)
+		cm.bottom_radius = randf_range(4.2, 7.0)
+		cm.height = randf_range(12.0, 26.0)
+		cm.radial_segments = 7
+		spire.mesh = cm
+		spire.material_override = _tex_mat("basalt", Vector3(2, 3, 1), 0.9)
+		spire.position = Vector3(cos(ang) * r, randf_range(1.0, 4.0), sin(ang) * r)
+		add_child(spire)
+
+func _decorate_cloud_kingdom() -> void:
+	# Golden sunset clouds floating around the spire
+	for i in range(14):
+		var ang := i * TAU / 14.0
+		_add_cloud_puff(Vector3(cos(ang) * randf_range(22.0, 34.0), randf_range(-2.5, 9.5), sin(ang) * randf_range(22.0, 34.0)), Color(1.0, 0.86, 0.62, 0.88), randf_range(3.0, 5.2))
+	# Floating audience banners/stands in background (inspired by ref #3!)
+	for sx in [-1.0, 1.0]:
+		var stand := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(8.5, 1.8, 3.6)
+		stand.mesh = bm
+		stand.material_override = _tex_mat("wood", Vector3(2, 1, 1), 0.78)
+		stand.position = Vector3(sx * 20.0, 5.5, -14.0)
+		stand.rotation_degrees = Vector3(0, sx * -22, 0)
+		add_child(stand)
+		_ambient_props.append(stand)
+
+func _add_palm_tree(pos: Vector3) -> void:
+	var tree := Node3D.new()
+	tree.position = pos
+	var trunk := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.22; cm.bottom_radius = 0.36; cm.height = 3.8
+	trunk.mesh = cm
+	trunk.material_override = _tex_mat("wood", Vector3(1, 3, 1), 0.85)
+	trunk.position = Vector3(0, 1.9, 0)
+	trunk.rotation_degrees = Vector3(0, 0, 8)
+	tree.add_child(trunk)
+	var leaf_mat := StandardMaterial3D.new()
+	leaf_mat.albedo_color = Color(0.24, 0.78, 0.28)
+	leaf_mat.roughness = 0.55
+	for i in range(5):
+		var leaf := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(2.2, 0.14, 0.68)
+		leaf.mesh = bm
+		leaf.material_override = leaf_mat
+		var a := i * TAU / 5.0
+		leaf.position = Vector3(cos(a) * 0.9 - 0.25, 3.7, sin(a) * 0.9)
+		leaf.rotation = Vector3(0, -a, -0.35)
+		tree.add_child(leaf)
+	add_child(tree)
+
+func _add_cloud_puff(pos: Vector3, col: Color, s: float) -> void:
+	var cloud := Node3D.new()
+	cloud.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = 0.92
+	for off in [Vector3(0, 0, 0), Vector3(-s * 0.55, -0.2, 0.2), Vector3(s * 0.55, -0.2, -0.1)]:
+		var puff := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = s * 0.52
+		sm.height = s * 0.78
+		puff.mesh = sm
+		puff.material_override = mat
+		puff.position = off
+		cloud.add_child(puff)
+	add_child(cloud)
+	_ambient_props.append(cloud)
+
+func _tex_mat(key: String, uv_scale: Vector3, rough: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	var tex := _load_tex(key)
+	if tex:
+		mat.albedo_texture = tex
+	mat.uv1_scale = uv_scale
+	mat.roughness = rough
+	return mat
+
+func set_king_zone(active: bool, pos: Vector3) -> void:
+	if not _king_ring:
+		return
+	_king_ring.visible = active
+	_king_ring.position = pos
+
+func update_visuals(collision: ArenaCollision, t: float, dt: float) -> void:
+	for mn in _moving_nodes:
+		mn["node"].position = collision.get_moving_platform_pos(mn["data"], t)
+	for bn in _bumper_nodes:
+		bn["node"].position = collision.get_bumper_pos(bn["data"], t)
+		bn["node"].rotation.y += dt * 2.2
+	if _hazard_mat and _hazard_uv_speed.length_squared() > 0.0:
+		_hazard_mat.uv1_offset += Vector3(_hazard_uv_speed.x, _hazard_uv_speed.y, 0.0) * dt
+	for i in range(_ambient_props.size()):
+		var p := _ambient_props[i]
+		p.position.y += sin(t * 1.1 + i) * 0.006
+		if p is MeshInstance3D and p.mesh is TorusMesh:
+			p.rotation.y += dt * 2.8
+	if _king_ring and _king_ring.visible:
+		_king_ring.rotation.y += dt * 1.6

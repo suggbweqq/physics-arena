@@ -1,0 +1,276 @@
+extends Node3D
+## PHYSICS ARENA — Animated Main Menu with Live 3D Sky Islands Showcase
+
+var _camera: PartyCamera
+var _map_builder: MapBuilder
+var _collision: ArenaCollision
+var _demo_models: Array[CharacterModel] = []
+var _t: float = 0.0
+var _status_lbl: Label
+var _join_dialog: PanelContainer
+var _code_input: LineEdit
+var _create_dialog: PanelContainer
+var _selected_map: String = "sky_islands"
+var _selected_mode: String = "bomb_chaos"
+var _public_chk: CheckButton
+
+func _ready() -> void:
+	NetworkManager.is_offline_sandbox = false
+	_build_3d_backdrop()
+	_build_ui()
+	NetworkManager.connection_state_changed.connect(_on_conn_changed)
+	NetworkManager.room_state_updated.connect(_on_room_joined)
+	NetworkManager.room_error.connect(_on_room_error)
+
+func _build_3d_backdrop() -> void:
+	var we := WorldEnvironment.new()
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	add_child(sun)
+	_camera = PartyCamera.new()
+	_camera.focus_mode = "orbit"
+	_camera.current = true
+	add_child(_camera)
+	_collision = ArenaCollision.new()
+	_collision.setup("sky_islands")
+	_map_builder = MapBuilder.new()
+	add_child(_map_builder)
+	_map_builder.build_map("sky_islands", _collision, we, sun)
+
+	# Showcase 4 bouncy hero models cheering on the island
+	for i in range(4):
+		var c: Dictionary = CharacterDB.CHARACTERS[i % CharacterDB.CHARACTERS.size()]
+		var m := CharacterModel.new()
+		m.build(c["id"], i % 3, c["default_acc"], GameConfig.PLAYER_RING_COLORS[i], "", false)
+		var ang := i * TAU / 4.0 + 0.5
+		m.position = Vector3(cos(ang) * 4.2, 0.72 if i == 0 else 0.0, sin(ang) * 4.2)
+		m.rotation.y = -ang + PI * 0.5
+		add_child(m)
+		_demo_models.append(m)
+
+func _build_ui() -> void:
+	var cl := CanvasLayer.new()
+	add_child(cl)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cl.add_child(root)
+
+	# Top bar: player badge + level
+	var top := HBoxContainer.new()
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = 20; top.offset_right = -20; top.offset_top = 14; top.offset_bottom = 66
+	root.add_child(top)
+
+	var prof_pill := PanelContainer.new()
+	prof_pill.add_theme_stylebox_override("panel", UITheme.make_panel(UITheme.COL_NAVY, 14, UITheme.COL_GOLD, 2))
+	var pl_lbl := UITheme.make_label("%s  •  LV %d" % [str(SaveSystem.data.get("player_name", "Brawler")), int(SaveSystem.data.get("level", 1))], 18, Color.WHITE, 3)
+	prof_pill.add_child(pl_lbl)
+	top.add_child(prof_pill)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+
+	var ver_lbl := UITheme.make_label("v%s  •  REAL ONLINE WEBSOCKET" % GameConfig.GAME_VERSION, 13, Color(0.88, 0.96, 1.0), 3)
+	top.add_child(ver_lbl)
+
+	# Left title + primary online CTAs
+	var left := VBoxContainer.new()
+	left.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	left.offset_left = 34; left.offset_right = 460
+	left.offset_top = -188; left.offset_bottom = 220
+	left.add_theme_constant_override("separation", 12)
+	root.add_child(left)
+
+	left.add_child(UITheme.make_label("PHYSICS ARENA", 52, UITheme.COL_GOLD, 9))
+	left.add_child(UITheme.make_label("Online 3D Party Brawler (2–10 Players)", 18, Color.WHITE, 4))
+
+	var btn_quick := Button.new()
+	btn_quick.text = "⚡ QUICK MATCH ONLINE"
+	btn_quick.custom_minimum_size = Vector2(360, 58)
+	UITheme.style_button(btn_quick, UITheme.COL_ORANGE, 18, 22)
+	btn_quick.pressed.connect(_on_quick_match)
+	left.add_child(btn_quick)
+
+	var row_room := HBoxContainer.new()
+	row_room.add_theme_constant_override("separation", 10)
+	var btn_create := Button.new()
+	btn_create.text = "CREATE ROOM"
+	btn_create.custom_minimum_size = Vector2(175, 50)
+	UITheme.style_button(btn_create, UITheme.COL_GREEN, 16, 18)
+	btn_create.pressed.connect(func(): _create_dialog.visible = true)
+	row_room.add_child(btn_create)
+
+	var btn_join := Button.new()
+	btn_join.text = "JOIN CODE"
+	btn_join.custom_minimum_size = Vector2(175, 50)
+	UITheme.style_button(btn_join, UITheme.COL_CYAN, 16, 18)
+	btn_join.pressed.connect(func(): _join_dialog.visible = true)
+	row_room.add_child(btn_join)
+	left.add_child(row_room)
+
+	_status_lbl = UITheme.make_label("Server: Ready", 14, Color(0.86, 0.98, 1.0), 3)
+	left.add_child(_status_lbl)
+
+	# Bottom navigation dock
+	var dock := HBoxContainer.new()
+	dock.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	dock.offset_left = 28; dock.offset_right = -28
+	dock.offset_top = -76; dock.offset_bottom = -18
+	dock.alignment = BoxContainer.ALIGNMENT_END
+	dock.add_theme_constant_override("separation", 12)
+	root.add_child(dock)
+
+	var btn_practice := Button.new()
+	btn_practice.text = "PRACTICE"
+	btn_practice.custom_minimum_size = Vector2(140, 48)
+	UITheme.style_button(btn_practice, Color(0.32, 0.42, 0.62), 14, 17)
+	btn_practice.pressed.connect(_on_practice)
+	dock.add_child(btn_practice)
+
+	var btn_chars := Button.new()
+	btn_chars.text = "CHARACTERS"
+	btn_chars.custom_minimum_size = Vector2(158, 48)
+	UITheme.style_button(btn_chars, UITheme.COL_PURPLE, 14, 17)
+	btn_chars.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main/character_select.tscn"))
+	dock.add_child(btn_chars)
+
+	var btn_prof := Button.new()
+	btn_prof.text = "PROFILE"
+	btn_prof.custom_minimum_size = Vector2(130, 48)
+	UITheme.style_button(btn_prof, UITheme.COL_PINK, 14, 17)
+	btn_prof.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main/profile_menu.tscn"))
+	dock.add_child(btn_prof)
+
+	var btn_set := Button.new()
+	btn_set.text = "SETTINGS"
+	btn_set.custom_minimum_size = Vector2(136, 48)
+	UITheme.style_button(btn_set, Color(0.24, 0.30, 0.46), 14, 17)
+	btn_set.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main/settings_menu.tscn"))
+	dock.add_child(btn_set)
+
+	_build_join_dialog(root)
+	_build_create_dialog(root)
+
+func _build_join_dialog(root: Control) -> void:
+	_join_dialog = PanelContainer.new()
+	_join_dialog.add_theme_stylebox_override("panel", UITheme.make_panel(UITheme.COL_NAVY, 22, UITheme.COL_CYAN, 3))
+	_join_dialog.set_anchors_preset(Control.PRESET_CENTER)
+	_join_dialog.offset_left = -210; _join_dialog.offset_right = 210
+	_join_dialog.offset_top = -120; _join_dialog.offset_bottom = 120
+	_join_dialog.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(UITheme.make_label("JOIN ROOM BY CODE", 24, UITheme.COL_GOLD, 4))
+	_code_input = UITheme.make_line_edit("6-char room code (e.g. AB12CD)")
+	_code_input.max_length = 8
+	v.add_child(_code_input)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var ok := Button.new(); ok.text = "JOIN"; ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(ok, UITheme.COL_GREEN, 14, 18)
+	ok.pressed.connect(_on_join_submit)
+	var cancel := Button.new(); cancel.text = "CANCEL"; cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(cancel, Color(0.36, 0.38, 0.48), 14, 18)
+	cancel.pressed.connect(func(): _join_dialog.visible = false)
+	row.add_child(ok); row.add_child(cancel)
+	v.add_child(row)
+	_join_dialog.add_child(v)
+	root.add_child(_join_dialog)
+
+func _build_create_dialog(root: Control) -> void:
+	_create_dialog = PanelContainer.new()
+	_create_dialog.add_theme_stylebox_override("panel", UITheme.make_panel(UITheme.COL_NAVY, 22, UITheme.COL_GREEN, 3))
+	_create_dialog.set_anchors_preset(Control.PRESET_CENTER)
+	_create_dialog.offset_left = -250; _create_dialog.offset_right = 250
+	_create_dialog.offset_top = -175; _create_dialog.offset_bottom = 175
+	_create_dialog.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.add_child(UITheme.make_label("CREATE ONLINE ROOM", 24, UITheme.COL_GOLD, 4))
+
+	v.add_child(UITheme.make_label("Map:", 15, Color(0.85, 0.92, 1.0), 2))
+	var map_row := HBoxContainer.new(); map_row.add_theme_constant_override("separation", 6)
+	for m in MapDB.MAPS:
+		var mb := Button.new(); mb.text = m["name"].to_upper(); mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITheme.style_button(mb, m["accent"], 10, 12)
+		var mid: String = m["id"]
+		mb.pressed.connect(func(): _selected_map = mid; _status_lbl.text = "Selected map: " + m["name"])
+		map_row.add_child(mb)
+	v.add_child(map_row)
+
+	v.add_child(UITheme.make_label("Mode:", 15, Color(0.85, 0.92, 1.0), 2))
+	var mode_row := HBoxContainer.new(); mode_row.add_theme_constant_override("separation", 6)
+	for md in ModeDB.MODES:
+		var mdb := Button.new(); mdb.text = md["short_name"]; mdb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITheme.style_button(mdb, md["color"], 10, 12)
+		var mdid: String = md["id"]
+		mode_row.add_child(mdb)
+		mdb.pressed.connect(func(): _selected_mode = mdid; _status_lbl.text = "Selected mode: " + md["name"])
+	v.add_child(mode_row)
+
+	_public_chk = CheckButton.new()
+	_public_chk.text = "Public Room (visible to Quick Match)"
+	_public_chk.button_pressed = true
+	v.add_child(_public_chk)
+
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10)
+	var ok := Button.new(); ok.text = "CREATE & ENTER"; ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(ok, UITheme.COL_GREEN, 14, 18)
+	ok.pressed.connect(_on_create_submit)
+	var cancel := Button.new(); cancel.text = "CANCEL"; cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(cancel, Color(0.36, 0.38, 0.48), 14, 18)
+	cancel.pressed.connect(func(): _create_dialog.visible = false)
+	row.add_child(ok); row.add_child(cancel)
+	v.add_child(row)
+	_create_dialog.add_child(v)
+	root.add_child(_create_dialog)
+
+func _on_quick_match() -> void:
+	var url := str(SaveSystem.data.get("server_url", GameConfig.DEFAULT_SERVER_URL))
+	NetworkManager.connect_to_server(url, func():
+		NetworkManager.req_quick_match.rpc_id(1, NetworkManager.build_profile())
+	)
+
+func _on_create_submit() -> void:
+	_create_dialog.visible = false
+	var url := str(SaveSystem.data.get("server_url", GameConfig.DEFAULT_SERVER_URL))
+	var pub := _public_chk.button_pressed
+	var mp := _selected_map
+	var md := _selected_mode
+	NetworkManager.connect_to_server(url, func():
+		NetworkManager.req_create_room.rpc_id(1, NetworkManager.build_profile(), pub, mp, md)
+	)
+
+func _on_join_submit() -> void:
+	var code := _code_input.text.strip_edges().to_upper()
+	if code.length() < 4:
+		_status_lbl.text = "Enter a valid room code."
+		return
+	_join_dialog.visible = false
+	var url := str(SaveSystem.data.get("server_url", GameConfig.DEFAULT_SERVER_URL))
+	NetworkManager.connect_to_server(url, func():
+		NetworkManager.req_join_room.rpc_id(1, code, NetworkManager.build_profile())
+	)
+
+func _on_practice() -> void:
+	NetworkManager.is_offline_sandbox = true
+	get_tree().change_scene_to_file("res://scenes/game/match_scene.tscn")
+
+func _on_conn_changed(_state: String, detail: String) -> void:
+	if _status_lbl:
+		_status_lbl.text = detail
+
+func _on_room_error(msg: String) -> void:
+	if _status_lbl:
+		_status_lbl.text = "⚠ " + msg
+
+func _on_room_joined(_state: Dictionary) -> void:
+	get_tree().change_scene_to_file("res://scenes/main/online_lobby.tscn")
+
+func _process(dt: float) -> void:
+	_t += dt
+	_map_builder.update_visuals(_collision, _t, dt)
+	_camera.update_camera(Vector3.ZERO, dt)
+	for m in _demo_models:
+		m.play_victory_dance(dt * 0.8)
