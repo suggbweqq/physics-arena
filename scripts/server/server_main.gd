@@ -435,8 +435,9 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 	var p_list: Array = r.players.values()
 
 	# 1. Step all players
-	for p in p_list:
-		var ev := p.step(r.collision, r.match_time, dt)
+	for raw_p in p_list:
+		var p: PlayerPhysics = raw_p
+		var ev: Dictionary = p.step(r.collision, r.match_time, dt)
 		if ev["jumped"]:
 			_broadcast_event(r, {"t": "sfx", "k": "jump", "id": p.peer_id})
 		if ev["slid"]:
@@ -513,9 +514,10 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 	while i >= 0:
 		var item: ThrowableItem = r.items[i]
 		if item.kind == "bumper":
-			for p in p_list:
+			for raw_p2 in p_list:
+				var p: PlayerPhysics = raw_p2
 				if p.alive and p.peer_id != item.owner_id and p.pos.distance_to(item.pos) < 1.35:
-					var dir := (p.pos - item.pos)
+					var dir: Vector3 = (p.pos - item.pos)
 					dir.y = 0.0
 					dir = dir.normalized() if dir.length() > 0.01 else Vector3(1, 0, 0)
 					p.apply_knockback(dir * 16.5 + Vector3(0, 7.5, 0), item.owner_id, true)
@@ -591,13 +593,14 @@ func _detonate_item(r: RoomState, item: ThrowableItem) -> void:
 		return
 	var is_freeze := item.kind == "freeze"
 	_broadcast_event(r, {"t": "freeze" if is_freeze else "explosion", "p": item.pos, "k": item.kind})
-	for p in r.players.values():
+	for raw_p in r.players.values():
+		var p: PlayerPhysics = raw_p
 		if not p.alive: continue
-		var diff := p.pos - item.pos
-		var d := diff.length()
+		var diff: Vector3 = p.pos - item.pos
+		var d: float = diff.length()
 		if d <= item.blast_radius:
-			var falloff := 1.0 - (d / item.blast_radius) * 0.65
-			var dir := diff.normalized() if d > 0.05 else Vector3(0, 1, 0)
+			var falloff: float = 1.0 - (d / item.blast_radius) * 0.65
+			var dir: Vector3 = diff.normalized() if d > 0.05 else Vector3(0, 1, 0)
 			if is_freeze:
 				p.slow_timer = 3.4
 				p.apply_knockback(dir * item.blast_impulse * falloff + Vector3(0, 3.8, 0), item.owner_id, false)

@@ -102,7 +102,7 @@ func apply_graphics() -> void:
 func record_match(mode_name: String, map_name: String, placement: int, score: int, kos: int, players_count: int) -> void:
 	data["matches_played"] = int(data["matches_played"]) + 1
 	data["kos"] = int(data["kos"]) + kos
-	var xp_gain := 35 + kos * 20 + max(0, (players_count - placement) * 25)
+	var xp_gain: int = 35 + kos * 20 + maxi(0, (players_count - placement) * 25)
 	if placement == 1:
 		data["wins"] = int(data["wins"]) + 1
 		xp_gain += 80

@@ -42,7 +42,7 @@ func _ready() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var col := UITheme.COL_GOLD if SaveSystem.data.get("graphics_preset", "medium") == pr else Color(0.24, 0.34, 0.54)
 		UITheme.style_button(b, col, 12, 16)
-		var pname := pr
+		var pname: String = pr
 		b.pressed.connect(func(): SaveSystem.apply_preset(pname); _test_lbl.text = "Applied %s preset!" % pname.to_upper())
 		grow.add_child(b)
 	gcard.add_child(grow)
@@ -53,7 +53,7 @@ func _ready() -> void:
 	for f in [30, 60, 90, 120]:
 		var fb := Button.new(); fb.text = "%d FPS" % f
 		UITheme.style_button(fb, Color(0.24, 0.42, 0.68), 10, 14)
-		var fval := f
+		var fval: int = f
 		fb.pressed.connect(func(): SaveSystem.data["fps_limit"] = fval; SaveSystem.apply_graphics(); SaveSystem.save(); _test_lbl.text = "FPS limit set to %d" % fval)
 		fps_row.add_child(fb)
 	gcard.add_child(fps_row)
