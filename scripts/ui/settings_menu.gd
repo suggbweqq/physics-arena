@@ -4,6 +4,8 @@ extends Control
 var _server_input: LineEdit
 var _test_lbl: Label
 var _http: HTTPRequest
+var _preset_btns: Dictionary = {}
+var _fps_btns: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -40,11 +42,15 @@ func _ready() -> void:
 	for pr in ["low", "medium", "high", "ultra"]:
 		var b := Button.new(); b.text = pr.to_upper()
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var col := UITheme.COL_GOLD if SaveSystem.data.get("graphics_preset", "medium") == pr else Color(0.24, 0.34, 0.54)
-		UITheme.style_button(b, col, 12, 16)
 		var pname: String = pr
-		b.pressed.connect(func(): SaveSystem.apply_preset(pname); _test_lbl.text = "Applied %s preset!" % pname.to_upper())
+		UITheme.style_button(b, UITheme.COL_GOLD if SaveSystem.data.get("graphics_preset", "medium") == pname else Color(0.24, 0.34, 0.54), 12, 16)
+		b.pressed.connect(func():
+			SaveSystem.apply_preset(pname)
+			_refresh_preset_highlights()
+			_test_lbl.text = "Applied %s preset!" % pname.to_upper()
+		)
 		grow.add_child(b)
+		_preset_btns[pname] = b
 	gcard.add_child(grow)
 	_add_slider(gcard, "Resolution Scale", "resolution_scale", 0.55, 1.0, 0.05)
 	_add_slider(gcard, "Camera Distance", "camera_distance", 10.0, 22.0, 1.0)
@@ -52,10 +58,17 @@ func _ready() -> void:
 	fps_row.add_child(UITheme.make_label("FPS Limit:", 16, Color.WHITE, 2))
 	for f in [30, 60, 90, 120]:
 		var fb := Button.new(); fb.text = "%d FPS" % f
-		UITheme.style_button(fb, Color(0.24, 0.42, 0.68), 10, 14)
 		var fval: int = f
-		fb.pressed.connect(func(): SaveSystem.data["fps_limit"] = fval; SaveSystem.apply_graphics(); SaveSystem.save(); _test_lbl.text = "FPS limit set to %d" % fval)
+		UITheme.style_button(fb, UITheme.COL_GOLD if int(SaveSystem.data.get("fps_limit", 60)) == fval else Color(0.24, 0.42, 0.68), 10, 14)
+		fb.pressed.connect(func():
+			SaveSystem.data["fps_limit"] = fval
+			SaveSystem.apply_graphics()
+			SaveSystem.save()
+			_refresh_preset_highlights()
+			_test_lbl.text = "FPS limit set to %d" % fval
+		)
 		fps_row.add_child(fb)
+		_fps_btns[fval] = fb
 	gcard.add_child(fps_row)
 	v.add_child(gcard)
 
@@ -95,6 +108,14 @@ func _ready() -> void:
 	_test_lbl = UITheme.make_label("Note: Free cloud tiers may sleep when idle. Tap CHECK / WAKE to wake up.", 14, Color(0.86, 0.94, 1.0), 2)
 	scard.add_child(_test_lbl)
 	v.add_child(scard)
+
+func _refresh_preset_highlights() -> void:
+	var cur_p := str(SaveSystem.data.get("graphics_preset", "medium"))
+	for k in _preset_btns.keys():
+		UITheme.style_button(_preset_btns[k], UITheme.COL_GOLD if k == cur_p else Color(0.24, 0.34, 0.54), 12, 16)
+	var cur_f := int(SaveSystem.data.get("fps_limit", 60))
+	for k in _fps_btns.keys():
+		UITheme.style_button(_fps_btns[k], UITheme.COL_GOLD if int(k) == cur_f else Color(0.24, 0.42, 0.68), 10, 14)
 
 func _card(parent: Control, title: String, border_col: Color) -> VBoxContainer:
 	var pc := PanelContainer.new()

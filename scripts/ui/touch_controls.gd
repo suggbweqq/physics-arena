@@ -180,7 +180,7 @@ func _draw() -> void:
 	draw_circle(_joy_knob, _joy_radius * 0.40, Color(0.95, 0.98, 1.0, 0.78 * _ui_opacity))
 	draw_arc(_joy_knob, _joy_radius * 0.40, 0, TAU, 24, Color(0.24, 0.80, 1.0, 0.9 * _ui_opacity), 3.0)
 
-	# Action buttons
+	# Action buttons with glossy top shine & crisp shadows
 	var font := ThemeDB.fallback_font
 	for k in _btn_rects.keys():
 		var b: Dictionary = _btn_rects[k]
@@ -188,17 +188,24 @@ func _draw() -> void:
 		var r: float = float(b["r"])
 		var col: Color = b["col"]
 		var pr: bool = bool(b["pressed"])
-		var fill := col.darkened(0.22) if pr else col
-		fill.a = (0.90 if pr else 0.72) * _ui_opacity
-		draw_circle(c, r * (0.93 if pr else 1.0), fill)
-		draw_arc(c, r * (0.93 if pr else 1.0), 0, TAU, 28, Color(1, 1, 1, 0.82 * _ui_opacity), 3.2)
+		var er := r * (0.91 if pr else 1.0)
+		# Soft shadow beneath button
+		draw_circle(c + Vector2(0, 5), er, Color(0.02, 0.04, 0.10, 0.34 * _ui_opacity))
+		var fill := col.darkened(0.18) if pr else col
+		fill.a = (0.94 if pr else 0.78) * _ui_opacity
+		draw_circle(c, er, fill)
+		# Subtle glossy highlight arc on top half
+		draw_arc(c + Vector2(0, -er * 0.12), er * 0.76, PI * 1.15, PI * 1.85, 16, Color(1, 1, 1, 0.42 * _ui_opacity), 4.0)
+		draw_arc(c, er, 0, TAU, 28, Color(1, 1, 1, 0.88 * _ui_opacity), 3.4)
+		if pr:
+			draw_arc(c, er + 6.0, 0, TAU, 28, Color(1, 1, 1, 0.55), 2.5)
 
 		var lbl: String = _ability_label if k == "ability" else str(b["label"])
 		if k == "ability" and _ability_cd_ratio > 0.01:
-			draw_circle(c, r * 0.95, Color(0.05, 0.06, 0.12, 0.62))
-			draw_arc(c, r * 0.88, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - _ability_cd_ratio), 24, Color(1.0, 0.88, 0.28, 0.95), 5.0)
+			draw_circle(c, er * 0.96, Color(0.05, 0.06, 0.12, 0.65))
+			draw_arc(c, er * 0.88, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - _ability_cd_ratio), 24, Color(1.0, 0.88, 0.28, 0.95), 5.2)
 			lbl = "%.0f" % ceilf(_ability_cd_sec)
 
-		var fsize := int(15 * _ui_scale)
+		var fsize := int((12 if lbl.length() >= 7 else 14) * _ui_scale)
 		var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
-		draw_string(font, c + Vector2(-ts.x * 0.5, ts.y * 0.30), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1, 1, 1, minf(1.0, _ui_opacity + 0.2)))
+		draw_string(font, c + Vector2(-ts.x * 0.5, ts.y * 0.32), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1, 1, 1, minf(1.0, _ui_opacity + 0.22)))

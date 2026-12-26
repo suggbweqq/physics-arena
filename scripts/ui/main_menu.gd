@@ -74,13 +74,17 @@ func _build_ui() -> void:
 	var ver_lbl := UITheme.make_label("v%s  •  REAL ONLINE WEBSOCKET" % GameConfig.GAME_VERSION, 13, Color(0.88, 0.96, 1.0), 3)
 	top.add_child(ver_lbl)
 
-	# Left title + primary online CTAs
+	# Left sleek frosted hero card + primary online CTAs
+	var hero_card := PanelContainer.new()
+	hero_card.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.06, 0.10, 0.22, 0.72), 26, Color(1, 1, 1, 0.24), 2))
+	hero_card.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	hero_card.offset_left = 28; hero_card.offset_right = 466
+	hero_card.offset_top = -196; hero_card.offset_bottom = 204
+	root.add_child(hero_card)
+
 	var left := VBoxContainer.new()
-	left.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	left.offset_left = 34; left.offset_right = 460
-	left.offset_top = -188; left.offset_bottom = 220
 	left.add_theme_constant_override("separation", 12)
-	root.add_child(left)
+	hero_card.add_child(left)
 
 	left.add_child(UITheme.make_label("PHYSICS ARENA", 52, UITheme.COL_GOLD, 9))
 	left.add_child(UITheme.make_label("Online 3D Party Brawler (2–10 Players)", 18, Color.WHITE, 4))
@@ -224,13 +228,21 @@ func _build_create_dialog(root: Control) -> void:
 	v.add_child(_public_chk)
 
 	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10)
-	var ok := Button.new(); ok.text = "CREATE & ENTER"; ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(ok, UITheme.COL_GREEN, 14, 18)
+	var ok := Button.new(); ok.text = "CREATE ONLINE"; ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(ok, UITheme.COL_GREEN, 14, 16)
 	ok.pressed.connect(_on_create_submit)
-	var cancel := Button.new(); cancel.text = "CANCEL"; cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(cancel, Color(0.36, 0.38, 0.48), 14, 18)
+	var prac := Button.new(); prac.text = "PRACTICE MAP"; prac.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(prac, UITheme.COL_ORANGE, 14, 16)
+	prac.pressed.connect(func():
+		SaveSystem.data["sandbox_map"] = _selected_map
+		SaveSystem.save()
+		_create_dialog.visible = false
+		_on_practice()
+	)
+	var cancel := Button.new(); cancel.text = "CLOSE"; cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(cancel, Color(0.36, 0.38, 0.48), 14, 16)
 	cancel.pressed.connect(func(): _create_dialog.visible = false)
-	row.add_child(ok); row.add_child(cancel)
+	row.add_child(ok); row.add_child(prac); row.add_child(cancel)
 	v.add_child(row)
 	_create_dialog.add_child(v)
 	root.add_child(_create_dialog)

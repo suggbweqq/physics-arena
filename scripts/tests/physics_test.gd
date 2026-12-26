@@ -87,14 +87,20 @@ func _ready() -> void:
 	var j_ev := jp.step(col, 0.1, dt)
 	_check(bool(j_ev["hit_pad"]) and jp.vel.y > 14.0, "Jump pad launches player upward")
 
-	# 9. Throwable bomb, bounce, sticky, freeze + crisp throw distance & low-roll check
+	# 9. Throwable bomb, bounce, sticky, freeze + natural gentle roll sweet spot check
 	var thrown := ThrowableItem.new()
 	thrown.setup(99, "bomb", 1, Vector3(0, 1.8, 0), Vector3(GameConfig.THROW_SPEED, GameConfig.THROW_UP_SPEED, 0))
+	var landing_x := -1.0
 	for i in range(130):
-		if thrown.step(col, i * dt, dt):
+		var prev_x := thrown.pos.x
+		var popped_now := thrown.step(col, i * dt, dt)
+		if landing_x < 0.0 and thrown.pos.y <= 0.85 and thrown.vel.y >= 0.0 and prev_x > 1.0:
+			landing_x = thrown.pos.x
+		if popped_now:
 			break
-	_check(thrown.pos.x > 2.5 and thrown.pos.x < 8.5, "Bomb throw distance stays tight inside arena (x=%.2fm)" % thrown.pos.x)
-	_check(Vector2(thrown.vel.x, thrown.vel.z).length() < 1.2, "Bomb stops rolling quickly after landing (v=%.2f)" % Vector2(thrown.vel.x, thrown.vel.z).length())
+	var roll_dist := thrown.pos.x - landing_x if landing_x > 0.0 else 0.0
+	_check(thrown.pos.x > 4.2 and thrown.pos.x < 9.5, "Bomb throw distance stays balanced inside arena (x=%.2fm)" % thrown.pos.x)
+	_check(roll_dist > 0.15 and Vector2(thrown.vel.x, thrown.vel.z).length() < 0.8, "Bomb rolls gently then settles (roll=%.2fm, v=%.2f)" % [roll_dist, Vector2(thrown.vel.x, thrown.vel.z).length()])
 
 	for k in ["bomb", "bounce", "sticky", "freeze"]:
 		var it := ThrowableItem.new()

@@ -90,6 +90,7 @@ func _setup_online_match() -> void:
 	_time_left = float(payload.get("time_left", mode["duration"]))
 	_king_pos = payload.get("king_pos", Vector3.ZERO)
 	_map_builder.set_king_zone(bool(mode["king_zone"]), _king_pos)
+	_map_builder.set_soccer_goals(bool(mode.get("soccer_ball", false)))
 
 	var my_id := NetworkManager.get_my_peer_id()
 	for pd in payload.get("players", []):
@@ -267,10 +268,15 @@ func _sync_item_meshes(items_list: Array) -> void:
 		var node: Node3D = _item_meshes[iid]
 		node.global_position = it["p"]
 		var iv: Vector3 = it.get("v", Vector3.ZERO)
-		if Vector2(iv.x, iv.z).length() > 0.6:
-			node.rotation.y += 0.04
-			if str(it["k"]) == "ball":
-				node.rotation.x += 0.06
+		var horiz := Vector3(iv.x, 0.0, iv.z)
+		var spd := horiz.length()
+		var ball_pivot := node.get_node_or_null("RollPivot") as Node3D
+		if ball_pivot and spd > 0.22:
+			# True physics rolling around axis perpendicular to horizontal velocity (ground ring stays flat!)
+			var r_rad := 1.25 if str(it["k"]) == "ball" else 0.44
+			var axis := Vector3.UP.cross(horiz / spd).normalized()
+			var ang := clampf(spd * get_process_delta_time() / r_rad, 0.0, 0.35)
+			ball_pivot.rotate(axis, ang)
 	for iid in _item_meshes.keys().duplicate():
 		if not seen.has(iid):
 			_item_meshes[iid].queue_free()
@@ -278,41 +284,68 @@ func _sync_item_meshes(items_list: Array) -> void:
 
 func _create_item_mesh(kind: String) -> Node3D:
 	var n := Node3D.new()
+	var pivot := Node3D.new()
+	pivot.name = "RollPivot"
+	n.add_child(pivot)
 	var m := MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
 	match kind:
 		"bounce":
 			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
 			m.mesh = sp
-			mat.albedo_color = Color(1.0, 0.42, 0.78)
-			mat.emission_enabled = true; mat.emission = Color(1.0, 0.24, 0.62)
+			mat.albedo_color = Color(1.0, 0.40, 0.76)
+			mat.roughness = 0.25
+			mat.emission_enabled = true; mat.emission = Color(1.0, 0.22, 0.58)
+			mat.emission_energy_multiplier = 0.45
 		"sticky":
 			var bm := BoxMesh.new(); bm.size = Vector3(0.68, 0.68, 0.68)
 			m.mesh = bm
-			mat.albedo_color = Color(0.28, 0.96, 0.42)
-			mat.emission_enabled = true; mat.emission = Color(0.18, 0.82, 0.30)
+			mat.albedo_color = Color(0.24, 0.90, 0.38)
+			mat.roughness = 0.35
+			mat.emission_enabled = true; mat.emission = Color(0.16, 0.76, 0.28)
+			mat.emission_energy_multiplier = 0.42
 		"freeze":
 			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
 			m.mesh = sp
-			mat.albedo_color = Color(0.32, 0.90, 1.0)
-			mat.emission_enabled = true; mat.emission = Color(0.22, 0.78, 1.0)
+			mat.albedo_color = Color(0.32, 0.88, 1.0)
+			mat.roughness = 0.18
+			mat.emission_enabled = true; mat.emission = Color(0.20, 0.76, 1.0)
+			mat.emission_energy_multiplier = 0.55
 		"bumper":
 			var cm := CylinderMesh.new(); cm.top_radius = 0.85; cm.bottom_radius = 0.92; cm.height = 0.75
 			m.mesh = cm
-			mat.albedo_color = Color(0.28, 0.92, 0.62)
-			mat.emission_enabled = true; mat.emission = Color(0.22, 0.84, 0.56)
+			mat.albedo_color = Color(0.24, 0.88, 0.58)
+			mat.emission_enabled = true; mat.emission = Color(0.18, 0.78, 0.50)
+			mat.emission_energy_multiplier = 0.35
 		"ball":
 			var sp := SphereMesh.new(); sp.radius = 1.25; sp.height = 2.5
 			m.mesh = sp
 			mat.albedo_color = Color(0.95, 0.96, 1.0)
-			mat.roughness = 0.55
+			mat.roughness = 0.42
+			# Classic soccer stripe band so rolling is super readable
+			var band := MeshInstance3D.new()
+			var bt := TorusMesh.new(); bt.inner_radius = 1.18; bt.outer_radius = 1.29
+			band.mesh = bt
+			var bmat := StandardMaterial3D.new(); bmat.albedo_color = Color(0.14, 0.16, 0.24)
+			band.material_override = bmat
+			pivot.add_child(band)
 		_:
 			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
 			m.mesh = sp
-			mat.albedo_color = Color(0.14, 0.14, 0.20)
-			mat.emission_enabled = true; mat.emission = Color(1.0, 0.38, 0.10)
-			mat.emission_energy_multiplier = 0.65
-			# Subtle ground blast ring indicator so throw distance is super clear
+			mat.albedo_color = Color(0.12, 0.13, 0.18)
+			mat.roughness = 0.32
+			mat.emission_enabled = true; mat.emission = Color(1.0, 0.36, 0.10)
+			mat.emission_energy_multiplier = 0.45
+			# Visible glowing fuse stripe so rolling physics reads vividly!
+			var cap := MeshInstance3D.new()
+			var cbm := CylinderMesh.new(); cbm.top_radius = 0.14; cbm.bottom_radius = 0.18; cbm.height = 0.22
+			cap.mesh = cbm
+			var cmat := StandardMaterial3D.new(); cmat.albedo_color = Color(1.0, 0.80, 0.18)
+			cmat.emission_enabled = true; cmat.emission = Color(1.0, 0.52, 0.08); cmat.emission_energy_multiplier = 0.9
+			cap.material_override = cmat
+			cap.position = Vector3(0, 0.42, 0)
+			pivot.add_child(cap)
+			# Flat ground blast ring indicator (stays FLAT on floor while RollPivot rolls!)
 			var ring := MeshInstance3D.new()
 			var rt := TorusMesh.new(); rt.inner_radius = 0.56; rt.outer_radius = 0.66
 			ring.mesh = rt
@@ -321,11 +354,11 @@ func _create_item_mesh(kind: String) -> Node3D:
 			rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			ring.material_override = rmat
-			ring.scale = Vector3(1, 0.25, 1)
+			ring.scale = Vector3(1, 0.22, 1)
 			ring.position = Vector3(0, -0.34, 0)
 			n.add_child(ring)
 	m.material_override = mat
-	n.add_child(m)
+	pivot.add_child(m)
 	return n
 
 func _on_match_event(ev: Dictionary) -> void:

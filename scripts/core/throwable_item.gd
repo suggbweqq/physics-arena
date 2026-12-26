@@ -27,9 +27,9 @@ func setup(p_id: int, p_kind: String, p_owner: int, p_pos: Vector3, p_vel: Vecto
 	exploded = false
 	match p_kind:
 		"bounce":
-			fuse = 2.1
+			fuse = 2.2
 			bounce = 0.62
-			ground_drag = 5.5
+			ground_drag = 3.2
 			blast_radius = 4.4
 			blast_impulse = 21.5
 		"sticky":
@@ -39,9 +39,9 @@ func setup(p_id: int, p_kind: String, p_owner: int, p_pos: Vector3, p_vel: Vecto
 			blast_radius = 4.8
 			blast_impulse = 22.5
 		"freeze":
-			fuse = 1.45
-			bounce = 0.22
-			ground_drag = 12.0
+			fuse = 1.55
+			bounce = 0.28
+			ground_drag = 5.2
 			blast_radius = 5.4
 			blast_impulse = 11.0
 		"bumper":
@@ -55,13 +55,13 @@ func setup(p_id: int, p_kind: String, p_owner: int, p_pos: Vector3, p_vel: Vecto
 			radius = 1.25
 			fuse = 9999.0
 			bounce = 0.72
-			ground_drag = 1.65
+			ground_drag = 1.55
 			blast_radius = 0.0
 			blast_impulse = 0.0
 		_:
-			fuse = 1.85
-			bounce = 0.28
-			ground_drag = 11.5
+			fuse = 2.0
+			bounce = 0.36
+			ground_drag = 4.6
 			blast_radius = 4.6
 			blast_impulse = 21.0
 
@@ -98,16 +98,17 @@ func step(collision: ArenaCollision, match_time: float, dt: float) -> bool:
 				stuck = true
 				vel = Vector3.ZERO
 			else:
-				if vel.y < -2.4:
+				if vel.y < -2.2:
 					vel.y = -vel.y * bounce
-					vel.x *= 0.62 if kind != "ball" else 0.92
-					vel.z *= 0.62 if kind != "ball" else 0.92
+					vel.x *= 0.72 if kind != "ball" else 0.94
+					vel.z *= 0.72 if kind != "ball" else 0.94
 				else:
 					vel.y = 0.0
+				# Gentle natural physics roll that smoothly decays instead of dead-stopping
 				var damp := maxf(0.0, 1.0 - ground_drag * dt)
 				vel.x *= damp
 				vel.z *= damp
-				if kind != "ball" and Vector2(vel.x, vel.z).length() < 0.75:
+				if kind != "ball" and Vector2(vel.x, vel.z).length() < 0.26:
 					vel.x = 0.0
 					vel.z = 0.0
 

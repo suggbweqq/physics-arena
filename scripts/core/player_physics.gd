@@ -17,6 +17,7 @@ var vel: Vector3 = Vector3.ZERO
 var yaw: float = 0.0
 var grounded: bool = false
 var was_grounded: bool = false
+var surface_friction: float = 1.0
 
 # Timers & states
 var coyote_timer: float = 0.0
@@ -211,8 +212,8 @@ func step(collision: ArenaCollision, match_time: float, dt: float) -> Dictionary
 		else:
 			var target_v := Vector3(move.x, 0.0, move.y) * GameConfig.MOVE_SPEED * speed_mult
 			var horiz := Vector3(vel.x, 0.0, vel.z)
-			var accel := GameConfig.GROUND_ACCEL if grounded else GameConfig.AIR_ACCEL
-			var decel := GameConfig.GROUND_DECEL if grounded else GameConfig.AIR_DECEL
+			var accel := (GameConfig.GROUND_ACCEL * clampf(surface_friction, 0.28, 1.2)) if grounded else GameConfig.AIR_ACCEL
+			var decel := (GameConfig.GROUND_DECEL * clampf(surface_friction, 0.20, 1.2)) if grounded else GameConfig.AIR_DECEL
 			if move.length() > 0.08:
 				horiz = horiz.move_toward(target_v, accel * dt)
 				var target_yaw := atan2(move.x, move.y)
@@ -283,6 +284,8 @@ func step(collision: ArenaCollision, match_time: float, dt: float) -> Dictionary
 	pos = res["pos"]
 	vel = res["vel"]
 	grounded = res["grounded"]
+	if grounded:
+		surface_friction = float(res.get("friction", 1.0))
 
 	# Wind force
 	var wind: Vector3 = res["wind_force"]

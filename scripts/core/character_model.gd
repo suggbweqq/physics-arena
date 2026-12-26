@@ -41,6 +41,21 @@ func build(char_id: String, color_index: int, accessory_id: String, ring_col: Co
 	eye_glow.emission = Color(0.55, 0.95, 1.0)
 	eye_glow.emission_energy_multiplier = 1.4
 
+	# Soft contact drop-shadow disc for crisp spatial depth & landing readability
+	var shadow := MeshInstance3D.new()
+	var sh_cyl := CylinderMesh.new()
+	sh_cyl.top_radius = 0.56
+	sh_cyl.bottom_radius = 0.56
+	sh_cyl.height = 0.02
+	shadow.mesh = sh_cyl
+	var sh_mat := StandardMaterial3D.new()
+	sh_mat.albedo_color = Color(0.02, 0.04, 0.08, 0.42)
+	sh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shadow.material_override = sh_mat
+	shadow.position = Vector3(0, 0.03, 0)
+	add_child(shadow)
+
 	# Player color ring on floor (matching uploaded ref #4)
 	ring_mesh = MeshInstance3D.new()
 	var rt := TorusMesh.new()
@@ -128,6 +143,70 @@ func build(char_id: String, color_index: int, accessory_id: String, ring_col: Co
 		glint.material_override = eye_glow
 		glint.position = Vector3(sx * 0.15, 0.08, 0.43)
 		head_node.add_child(glint)
+
+	# Cute rosy cheeks + happy smile
+	var cheek_mat := _gloss_mat(Color(1.0, 0.48, 0.56), 0.5, 0.0)
+	for sx in [-1.0, 1.0]:
+		var ck := MeshInstance3D.new()
+		var ckm := SphereMesh.new()
+		ckm.radius = 0.068; ckm.height = 0.09
+		ck.mesh = ckm
+		ck.material_override = cheek_mat
+		ck.position = Vector3(sx * 0.25, -0.07, 0.34)
+		ck.scale = Vector3(1.1, 0.72, 0.45)
+		head_node.add_child(ck)
+
+	var smile := MeshInstance3D.new()
+	var sm_t := TorusMesh.new()
+	sm_t.inner_radius = 0.055; sm_t.outer_radius = 0.078
+	smile.mesh = sm_t
+	smile.material_override = dark_mat
+	smile.position = Vector3(0, -0.10, 0.39)
+	smile.rotation_degrees = Vector3(82, 0, 0)
+	smile.scale = Vector3(1.15, 0.55, 0.55)
+	head_node.add_child(smile)
+
+	# Class-specific silhouette flair (shoulder pads, scarf, antenna, collar, hover tail!)
+	var cls_id: String = str(info.get("class_id", "titan"))
+	match cls_id:
+		"titan":
+			for sx in [-1.0, 1.0]:
+				var pad := MeshInstance3D.new()
+				var pm := SphereMesh.new(); pm.radius = 0.19; pm.height = 0.26
+				pad.mesh = pm; pad.material_override = trim_mat
+				pad.position = Vector3(sx * 0.42, 0.84, 0.0)
+				body_pivot.add_child(pad)
+		"ninja":
+			var scarf := MeshInstance3D.new()
+			var scm := BoxMesh.new(); scm.size = Vector3(0.26, 0.08, 0.62)
+			scarf.mesh = scm; scarf.material_override = trim_mat
+			scarf.position = Vector3(0, 0.86, -0.34)
+			scarf.rotation_degrees = Vector3(-22, 0, 0)
+			body_pivot.add_child(scarf)
+		"engineer":
+			var pack := MeshInstance3D.new()
+			var pkm := BoxMesh.new(); pkm.size = Vector3(0.42, 0.44, 0.24)
+			pack.mesh = pkm; pack.material_override = trim_mat
+			pack.position = Vector3(0, 0.66, -0.34)
+			body_pivot.add_child(pack)
+			var ant := MeshInstance3D.new()
+			var anm := CylinderMesh.new(); anm.top_radius = 0.025; anm.bottom_radius = 0.03; anm.height = 0.36
+			ant.mesh = anm; ant.material_override = dark_mat
+			ant.position = Vector3(0.12, 1.02, -0.34)
+			body_pivot.add_child(ant)
+		"frost":
+			var collar := MeshInstance3D.new()
+			var colm := TorusMesh.new(); colm.inner_radius = 0.28; colm.outer_radius = 0.42
+			collar.mesh = colm; collar.material_override = _gloss_mat(Color(0.90, 0.96, 1.0), 0.72, 0.0)
+			collar.position = Vector3(0, 0.90, 0)
+			collar.scale = Vector3(1.0, 0.45, 1.0)
+			body_pivot.add_child(collar)
+		"phantom":
+			var core := MeshInstance3D.new()
+			var crm := SphereMesh.new(); crm.radius = 0.16; crm.height = 0.32
+			core.mesh = crm; core.material_override = eye_glow
+			core.position = Vector3(0, 0.66, -0.38)
+			body_pivot.add_child(core)
 
 	# Cute rosy cheeks / hood rim
 	if style == "hood":

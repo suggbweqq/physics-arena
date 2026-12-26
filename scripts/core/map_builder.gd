@@ -9,6 +9,7 @@ var _hazard_mat: StandardMaterial3D
 var _hazard_uv_speed: Vector2 = Vector2.ZERO
 var _ambient_props: Array[Node3D] = []
 var _king_ring: Node3D
+var _soccer_goals: Node3D
 var _textures: Dictionary = {}
 
 func _load_tex(key: String) -> Texture2D:
@@ -187,6 +188,29 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 	_king_ring.visible = false
 	add_child(_king_ring)
 
+	# 9. Soccer Chaos goals (Cyan vs Coral glowing arches on East/West ends)
+	_soccer_goals = Node3D.new()
+	for side in [-1.0, 1.0]:
+		var gcol := Color(0.18, 0.84, 1.0) if side > 0.0 else Color(1.0, 0.36, 0.36)
+		var gmat := StandardMaterial3D.new()
+		gmat.albedo_color = gcol
+		gmat.emission_enabled = true
+		gmat.emission = gcol
+		gmat.emission_energy_multiplier = 0.85
+		for pz in [-4.5, 4.5]:
+			var post := MeshInstance3D.new()
+			var pm_c := CylinderMesh.new(); pm_c.top_radius = 0.25; pm_c.bottom_radius = 0.28; pm_c.height = 4.2
+			post.mesh = pm_c; post.material_override = gmat
+			post.position = Vector3(side * 10.6, 2.1, pz)
+			_soccer_goals.add_child(post)
+		var bar := MeshInstance3D.new()
+		var bm_g := BoxMesh.new(); bm_g.size = Vector3(0.45, 0.45, 9.4)
+		bar.mesh = bm_g; bar.material_override = gmat
+		bar.position = Vector3(side * 10.6, 4.2, 0)
+		_soccer_goals.add_child(bar)
+	_soccer_goals.visible = false
+	add_child(_soccer_goals)
+
 func _create_platform_mesh(plat: Dictionary, theme: String) -> void:
 	var shape: String = plat["shape"]
 	var tex_key: String = plat.get("tex", "cobble")
@@ -203,6 +227,21 @@ func _create_platform_mesh(plat: Dictionary, theme: String) -> void:
 		inst.material_override = _tex_mat(tex_key, Vector3(r * 0.35, r * 0.35, 1), 0.72)
 		inst.position = plat["pos"]
 		add_child(inst)
+		# Crisp platform edge rim for premium silhouette readability
+		var rim := MeshInstance3D.new()
+		var rtm := TorusMesh.new(); rtm.inner_radius = r * 0.94; rtm.outer_radius = r * 1.01
+		rtm.rings = 24; rtm.ring_segments = 6
+		rim.mesh = rtm
+		var rcol := Color(0.24, 0.92, 1.0) if theme == "neon" else (Color(0.95, 0.76, 0.28) if theme == "desert" else (Color(0.48, 0.88, 1.0) if theme == "ice" else Color(0.18, 0.14, 0.10)))
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = rcol
+		rmat.roughness = 0.78
+		if theme == "neon":
+			rmat.emission_enabled = true; rmat.emission = rcol; rmat.emission_energy_multiplier = 0.65
+		rim.material_override = rmat
+		rim.scale = Vector3(1, 0.24, 1)
+		rim.position = plat["pos"] + Vector3(0, h * 0.5 - 0.04, 0)
+		add_child(rim)
 		# Cliff/grass decorative skirt underneath for floating island charm
 		var skirt := MeshInstance3D.new()
 		var sm := CylinderMesh.new()
@@ -225,6 +264,18 @@ func _create_platform_mesh(plat: Dictionary, theme: String) -> void:
 		inst.material_override = _tex_mat(tex_key, Vector3(sz.x * 0.25, sz.z * 0.25, 1), 0.72)
 		inst.position = plat["pos"]
 		add_child(inst)
+		# Subtle dark chamfered base band for grounded depth
+		var band := MeshInstance3D.new()
+		var bbm := BoxMesh.new(); bbm.size = Vector3(sz.x + 0.16, 0.22, sz.z + 0.16)
+		band.mesh = bbm
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.14, 0.90, 1.0) if theme == "neon" else (Color(0.32, 0.20, 0.12) if theme == "pirate" else Color(0.18, 0.18, 0.24))
+		bmat.roughness = 0.85
+		if theme == "neon":
+			bmat.emission_enabled = true; bmat.emission = bmat.albedo_color; bmat.emission_energy_multiplier = 0.55
+		band.material_override = bmat
+		band.position = plat["pos"] + Vector3(0, -sz.y * 0.5 + 0.11, 0)
+		add_child(band)
 
 func _build_hazard(m: Dictionary) -> void:
 	var htype: String = m.get("hazard_type", "water")
@@ -440,6 +491,18 @@ func _decorate_space_station() -> void:
 		ring.rotation.y = -a
 		add_child(ring)
 		_ambient_props.append(ring)
+	# Crisp distant starfield orbs for unmistakable space feel
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.95, 0.98, 1.0)
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in range(28):
+		var st := MeshInstance3D.new()
+		var sp := SphereMesh.new(); sp.radius = randf_range(0.16, 0.34); sp.height = sp.radius * 2.0
+		st.mesh = sp; st.material_override = smat
+		var a := randf() * TAU
+		var r := randf_range(28.0, 48.0)
+		st.position = Vector3(cos(a) * r, randf_range(-4.0, 18.0), sin(a) * r)
+		add_child(st)
 
 func _decorate_jungle_ruins() -> void:
 	for tp in [Vector3(12.2, 0, 8.2), Vector3(-12.2, 0, 8.2), Vector3(12.2, 0, -8.2), Vector3(-12.2, 0, -8.2)]:
@@ -470,6 +533,10 @@ func set_king_zone(active: bool, pos: Vector3) -> void:
 		return
 	_king_ring.visible = active
 	_king_ring.position = pos
+
+func set_soccer_goals(active: bool) -> void:
+	if _soccer_goals:
+		_soccer_goals.visible = active
 
 func update_visuals(collision: ArenaCollision, t: float, dt: float) -> void:
 	for mn in _moving_nodes:
