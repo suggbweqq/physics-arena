@@ -277,7 +277,7 @@ func _build_create_dialog(root: Control) -> void:
 
 func _refresh_create_dialog() -> void:
 	if not _sel_summary_lbl: return
-	var map_name := "AUTO (Random)" if _selected_map == "auto" else MapDB.get_map(_selected_map)["name"]
+	var map_name: String = "AUTO (Random)" if _selected_map == "auto" else str(MapDB.get_map(_selected_map)["name"])
 	var md := ModeDB.get_mode(_selected_mode)
 	_sel_summary_lbl.text = "Selected: %s  •  %s  •  Sky Bomb Rain: %s" % [map_name, md["short_name"], "ON" if _selected_bomb_rain else "OFF"]
 	for k in _dlg_map_btns.keys():
