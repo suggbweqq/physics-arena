@@ -176,16 +176,16 @@ jobs:
           grep -q "MP_CLIENT_PASS" /tmp/pa_gw_c2.log
           kill $GW_PID $GW_SRV_PID 2>/dev/null || true
 
-          echo "=== TEST E: REAL PUBLIC INTERNET 2-Player Match on Live Render WSS Server ==="
+          echo "=== TEST E: REAL PUBLIC INTERNET 2-Player Match on Live Singapore Render WSS Server ==="
           rm -f /tmp/pa_live_code.txt /tmp/pa_live_c1.log /tmp/pa_live_c2.log
-          curl -fsS --max-time 60 https://physics-arena-server.onrender.com/health | tee /tmp/pa_live_health.json
+          curl -fsS --max-time 60 https://physics-arena-server-hhqd.onrender.com/health | tee /tmp/pa_live_health.json
           grep -q '"ok":true' /tmp/pa_live_health.json
-          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=wss://physics-arena-server.onrender.com/ws --role=host --start --code-file=/tmp/pa_live_code.txt --name=LiveHost > /tmp/pa_live_c1.log 2>&1 &
+          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=wss://physics-arena-server-hhqd.onrender.com/ws --role=host --start --code-file=/tmp/pa_live_code.txt --name=LiveHost > /tmp/pa_live_c1.log 2>&1 &
           LC1=$!
           for i in $(seq 1 40); do [ -s /tmp/pa_live_code.txt ] && break; sleep 0.5; done
           CODE_LIVE="$(cat /tmp/pa_live_code.txt)"
-          echo "Live Render room code: $CODE_LIVE"
-          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=wss://physics-arena-server.onrender.com/ws --role=join --code="$CODE_LIVE" --name=LiveGuest > /tmp/pa_live_c2.log 2>&1 &
+          echo "Live Singapore Render room code: $CODE_LIVE"
+          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=wss://physics-arena-server-hhqd.onrender.com/ws --role=join --code="$CODE_LIVE" --name=LiveGuest > /tmp/pa_live_c2.log 2>&1 &
           LC2=$!
           wait $LC1
           wait $LC2

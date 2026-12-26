@@ -1,7 +1,7 @@
 extends Node
 ## PHYSICS ARENA — Global Configuration & Physics Constants
 
-const GAME_VERSION := "2.5.0"
+const GAME_VERSION := "2.5.1"
 const MAX_ROOM_PLAYERS := 10
 const MIN_ROOM_PLAYERS := 2
 const DEFAULT_PORT := 9090
@@ -38,9 +38,10 @@ const RAGDOLL_KNOCK_THRESHOLD := 11.5
 const MAX_THROWABLES_PER_ROOM := 18
 
 # Default server presets (no secrets stored in client!)
-const DEFAULT_SERVER_URL := "wss://physics-arena-server.onrender.com/ws"
+const DEFAULT_SERVER_URL := "wss://physics-arena-server-hhqd.onrender.com/ws"
 const SERVER_PRESETS := [
-	{"label": "Cloud Server (Render Free)", "url": "wss://physics-arena-server.onrender.com/ws"},
+	{"label": "Cloud Server (Singapore — Fast!)", "url": "wss://physics-arena-server-hhqd.onrender.com/ws"},
+	{"label": "Cloud Server (US Backup)", "url": "wss://physics-arena-server.onrender.com/ws"},
 	{"label": "Local / LAN Server (9090)", "url": "ws://127.0.0.1:9090"},
 ]
 

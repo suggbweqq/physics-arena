@@ -65,6 +65,10 @@ func load_save() -> void:
 	if typeof(parsed) == TYPE_DICTIONARY:
 		for k in parsed.keys():
 			data[k] = parsed[k]
+	# Auto-migrate saved old US Render URL to the faster Singapore Render server
+	if str(data.get("server_url", "")) == "wss://physics-arena-server.onrender.com/ws":
+		data["server_url"] = GameConfig.DEFAULT_SERVER_URL
+		save()
 
 func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
