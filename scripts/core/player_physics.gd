@@ -19,6 +19,12 @@ var grounded: bool = false
 var was_grounded: bool = false
 var surface_friction: float = 1.0
 
+# Dedicated remote interpolation targets (so snapshots NEVER hard-snap pos mid-frame!)
+var has_net_target: bool = false
+var net_target_pos: Vector3 = Vector3.ZERO
+var net_target_vel: Vector3 = Vector3.ZERO
+var net_target_yaw: float = 0.0
+
 # Timers & states
 var coyote_timer: float = 0.0
 var jump_buffer_timer: float = 0.0
@@ -335,14 +341,17 @@ func to_snapshot() -> Dictionary:
 		"acd": ability_cd,
 	}
 
-func apply_snapshot(s: Dictionary, lerp_pos: float = 0.35) -> void:
+func apply_snapshot(s: Dictionary, _lerp_pos: float = 0.35) -> void:
+	# Store remote snapshot target cleanly without mutating live pos mid-frame
 	var target_pos: Vector3 = s["p"]
-	if pos.distance_to(target_pos) > 4.5:
+	if not has_net_target or pos.distance_to(target_pos) > 5.5:
 		pos = target_pos
-	else:
-		pos = pos.lerp(target_pos, lerp_pos)
+		yaw = float(s["y"])
+	has_net_target = true
+	net_target_pos = target_pos
+	net_target_vel = s["v"]
+	net_target_yaw = float(s["y"])
 	vel = s["v"]
-	yaw = lerp_angle(yaw, float(s["y"]), 0.45)
 	grounded = bool(s["g"])
 	ragdoll_timer = 0.25 if bool(s["rg"]) else 0.0
 	slide_timer = 0.2 if bool(s["sl"]) else 0.0
@@ -359,8 +368,21 @@ func apply_snapshot(s: Dictionary, lerp_pos: float = 0.35) -> void:
 	lives = int(s["lv"])
 	ability_cd = float(s["acd"])
 
-## Soft reconciliation for the local predicted player — prevents stale-snapshot rubber-banding
-## while keeping authoritative server control over alive/score/KO/lives/ragdoll knockback.
+## Frame-rate-independent remote player interpolation (zero teleporting, zero stutter!)
+func interpolate_remote(dt: float) -> void:
+	if not has_net_target or not alive:
+		return
+	var cdt := clampf(dt, 0.001, 0.05)
+	# Gentle velocity lead clamped safely so players glide seamlessly between 12Hz snapshots
+	var lead := Vector3(net_target_vel.x, 0.0, net_target_vel.z) * 0.05
+	var goal := net_target_pos + lead
+	var alpha := 1.0 - exp(-12.0 * cdt)
+	pos = pos.lerp(goal, alpha)
+	yaw = lerp_angle(yaw, net_target_yaw, 1.0 - exp(-14.0 * cdt))
+
+## Soft reconciliation for the local predicted player.
+## Accounts for normal network RTT lag (~1.5-2.2m at 9.2m/s on 160-220ms ping) so walking
+## NEVER triggers backward rubber-band snapping or camera shake!
 func apply_local_reconcile(s: Dictionary) -> void:
 	var srv_pos: Vector3 = s["p"]
 	var srv_alive: bool = bool(s["al"])
@@ -368,7 +390,7 @@ func apply_local_reconcile(s: Dictionary) -> void:
 	var err: float = pos.distance_to(srv_pos)
 
 	# Teleport / respawn / KO mismatch always snaps immediately
-	if srv_alive != alive or err > 5.0:
+	if srv_alive != alive or err > 6.0:
 		pos = srv_pos
 		vel = s["v"]
 		grounded = bool(s["g"])
@@ -378,9 +400,9 @@ func apply_local_reconcile(s: Dictionary) -> void:
 		vel = s["v"]
 		ragdoll_timer = maxf(ragdoll_timer, 0.32)
 		grounded = bool(s["g"])
-	elif err > 0.95:
-		# Gentle drift correction only when mismatch is meaningful
-		pos = pos.lerp(srv_pos, 0.18)
+	elif err > 3.2:
+		# Gentle drift correction ONLY on genuine large desync (never during normal 160ms walking!)
+		pos = pos.lerp(srv_pos, 0.08)
 
 	# Authoritative status & progression
 	alive = srv_alive

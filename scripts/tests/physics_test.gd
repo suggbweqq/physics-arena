@@ -134,6 +134,43 @@ func _ready() -> void:
 				break
 		_check(ko_seen, "Map '%s' ring-out hazard eliminates fallen player" % m["id"])
 
+	# 11. Global anti-rubber-band reconciliation check (160-200ms RTT normal walk MUST NOT yank back!)
+	var loc := PlayerPhysics.new()
+	loc.configure(1, 0, "Local", "nova_titan", 0, "none", Vector3(2.0, 0.7, 0.0), 3)
+	loc.apply_local_reconcile({"p": Vector3(0.3, 0.7, 0.0), "v": Vector3(9.2, 0, 0), "g": true, "rg": false, "al": true, "sc": 0, "ko": 0, "lv": 3, "sw": false, "sh": false, "ph": false, "acd": 0.0})
+	_check(absf(loc.pos.x - 2.0) < 0.001, "Normal walking RTT offset (1.7m) causes ZERO rubber-band snap")
+
+	# 12. Remote player smooth interpolation check (never teleports mid-frame!)
+	var rem := PlayerPhysics.new()
+	rem.configure(2, 1, "Remote", "kuro_ninja", 0, "none", Vector3(0.0, 0.7, 0.0), 3)
+	rem.apply_snapshot({"p": Vector3(2.0, 0.7, 0.0), "v": Vector3(4.0, 0, 0), "y": 0.0, "g": true, "rg": false, "sl": false, "sh": false, "ph": false, "sw": false, "at": false, "th": false, "al": true, "sc": 0, "ko": 0, "lv": 3, "acd": 0.0})
+	rem.apply_snapshot({"p": Vector3(3.0, 0.7, 0.0), "v": Vector3(4.0, 0, 0), "y": 0.0, "g": true, "rg": false, "sl": false, "sh": false, "ph": false, "sw": false, "at": false, "th": false, "al": true, "sc": 0, "ko": 0, "lv": 3, "acd": 0.0})
+	var pre_interp := rem.pos.x
+	rem.interpolate_remote(1.0 / 60.0)
+	_check(rem.pos.x > pre_interp and rem.pos.x < 3.0, "Remote snapshot interpolation glides smoothly (%.2f -> %.2f)" % [pre_interp, rem.pos.x])
+
+	# 13. Zero coplanar Z-fighting across ALL 10 maps!
+	var zfight_count := 0
+	for m in MapDB.MAPS:
+		var pls: Array = m["platforms"]
+		for i in range(pls.size()):
+			for j in range(i + 1, pls.size()):
+				var a: Dictionary = pls[i]
+				var b: Dictionary = pls[j]
+				var ap: Vector3 = a["pos"]
+				var bp: Vector3 = b["pos"]
+				var top_a: float = ap.y + (float(a["size"].y) * 0.5 if a["shape"] == "box" else float(a["height"]) * 0.5)
+				var top_b: float = bp.y + (float(b["size"].y) * 0.5 if b["shape"] == "box" else float(b["height"]) * 0.5)
+				if absf(top_a - top_b) < 0.025:
+					var rax: float = float(a["size"].x) * 0.5 if a["shape"] == "box" else float(a["radius"])
+					var raz: float = float(a["size"].z) * 0.5 if a["shape"] == "box" else float(a["radius"])
+					var rbx: float = float(b["size"].x) * 0.5 if b["shape"] == "box" else float(b["radius"])
+					var rbz: float = float(b["size"].z) * 0.5 if b["shape"] == "box" else float(b["radius"])
+					if absf(ap.x - bp.x) < rax + rbx and absf(ap.z - bp.z) < raz + rbz:
+						zfight_count += 1
+						print("  [Z-FIGHT] ", m["id"], ": ", a["id"], " <-> ", b["id"])
+	_check(zfight_count == 0, "Zero coplanar Z-fighting seams across ALL 10 maps (found %d)" % zfight_count)
+
 	print("=== SUMMARY: %d passed, %d failed ===" % [_passed, _failed])
 	if _failed == 0:
 		print("ALL_PHYSICS_TESTS_PASSED")

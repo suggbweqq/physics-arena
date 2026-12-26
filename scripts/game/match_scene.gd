@@ -25,6 +25,7 @@ var _sandbox_rain_timer: float = 2.0
 var _sandbox_king_timer: float = 14.0
 var _sandbox_king_idx: int = 0
 var _match_time: float = 0.0
+var _visual_time: float = 0.0
 var _time_left: float = 150.0
 var _hud_update_acc: float = 0.0
 var _match_active: bool = true
@@ -266,17 +267,16 @@ func _play_local_step_fx(me: PlayerPhysics, ev: Dictionary) -> void:
 	if ev["ability"] != "": AudioManager.play_sfx("ability"); _vfx.burst(me.pos + Vector3(0, 0.8, 0), UITheme.COL_CYAN, 10, 8.0)
 
 func _process(dt: float) -> void:
-	_map_builder.update_visuals(_collision, _match_time, dt)
+	_visual_time += clampf(dt, 0.001, 0.05)
+	_map_builder.update_visuals(_collision, _visual_time, dt)
 	var alive_sum := Vector3.ZERO
 	var alive_cnt := 0
 	var my_id := NetworkManager.get_my_peer_id()
 	for pid in _players.keys():
 		var p: PlayerPhysics = _players[pid]
-		# Smooth remote player velocity extrapolation between 12Hz snapshots (prevents stutter on high ping!)
-		if not NetworkManager.is_offline_sandbox and pid != my_id and p.alive:
-			var horiz_v := Vector3(p.vel.x, 0.0, p.vel.z)
-			if horiz_v.length() > 0.25:
-				p.pos += horiz_v * minf(dt, 0.05) * 0.65
+		# Single clean frame-rate-independent remote interpolation (zero mid-frame snapping!)
+		if not NetworkManager.is_offline_sandbox and pid != my_id:
+			p.interpolate_remote(dt)
 		var m: CharacterModel = _models.get(pid)
 		if m:
 			if not _match_active and pid == _winner_peer:
@@ -284,13 +284,14 @@ func _process(dt: float) -> void:
 			else:
 				m.update_from_physics(p, dt)
 		if p.alive:
-			alive_sum += p.pos
+			alive_sum += m.global_position if m else p.pos
 			alive_cnt += 1
 
 	var focus := Vector3.ZERO
 	if _players.has(my_id):
 		var me: PlayerPhysics = _players[my_id]
-		focus = me.pos
+		# Follow the silky interpolated visual character position (never raw jittering physics pos!)
+		focus = _models[my_id].global_position if _models.has(my_id) else me.pos
 		var cls := CharacterDB.get_class_info(me.class_id)
 		_touch.set_ability_info(cls["name"], me.ability_cd, float(cls["cooldown"]))
 	var center := alive_sum / float(alive_cnt) if alive_cnt > 0 else Vector3.ZERO
@@ -309,12 +310,11 @@ func _process(dt: float) -> void:
 		_hud.update_scores(_players.values(), t_val)
 
 func _on_snapshot(snap: Dictionary) -> void:
-	# Smoothly track server match_time instead of hard-snapping (stops moving platforms from shaking!)
+	# Keep _match_time & _visual_time strictly monotonic — only snap on initial join or huge drift!
 	var srv_mt := float(snap["mt"])
-	if absf(srv_mt - _match_time) > 0.65:
+	if _match_time < 0.01 or absf(srv_mt - _match_time) > 1.5:
 		_match_time = srv_mt
-	else:
-		_match_time = lerpf(_match_time, srv_mt, 0.10)
+		_visual_time = srv_mt
 	_time_left = float(snap["tl"])
 	_king_pos = snap.get("kp", Vector3.ZERO)
 	if _mode_id == "king_arena":

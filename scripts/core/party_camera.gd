@@ -12,6 +12,11 @@ var _smooth_pos: Vector3 = Vector3(0, 14, 18)
 var _smooth_look: Vector3 = Vector3.ZERO
 var _initialized: bool = false
 
+func _ready() -> void:
+	# Boost OpenGL ES 3.0 mobile depth-buffer precision ~7x to eliminate global Z-fighting/flicker!
+	near = 0.35
+	far = 160.0
+
 func add_shake(amount: float) -> void:
 	# Gentle capped micro-shake only — never violent screen rattle
 	_shake_amp = minf(0.28, _shake_amp + amount * 0.35)
@@ -49,7 +54,7 @@ func update_camera(focus: Vector3, dt: float, alive_center: Vector3 = Vector3.ZE
 		_initialized = true
 	else:
 		# Exponential frame-rate-independent damping (zero jitter at 30/60/90/120 FPS!)
-		var alpha := 1.0 - exp(-6.5 * cdt)
+		var alpha := 1.0 - exp(-7.5 * cdt)
 		_smooth_pos = _smooth_pos.lerp(desired_pos, alpha)
 		_smooth_look = _smooth_look.lerp(desired_look, alpha)
 

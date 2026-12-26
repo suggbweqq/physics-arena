@@ -20,6 +20,9 @@ var _head_mat: StandardMaterial3D
 var _base_body_col: Color
 var _base_head_col: Color
 var _is_local: bool = false
+var _vis_initialized: bool = false
+var _vis_pos: Vector3 = Vector3.ZERO
+var _vis_yaw: float = 0.0
 
 func build(char_id: String, color_index: int, accessory_id: String, ring_col: Color, display_name: String, is_local: bool = false) -> void:
 	_is_local = is_local
@@ -53,10 +56,10 @@ func build(char_id: String, color_index: int, accessory_id: String, ring_col: Co
 	sh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	shadow.material_override = sh_mat
-	shadow.position = Vector3(0, 0.03, 0)
+	shadow.position = Vector3(0, 0.048, 0)
 	add_child(shadow)
 
-	# Player color ring on floor (matching uploaded ref #4)
+	# Player color ring on floor (raised cleanly above platform top to prevent Z-fighting!)
 	ring_mesh = MeshInstance3D.new()
 	var rt := TorusMesh.new()
 	rt.inner_radius = 0.56
@@ -71,7 +74,7 @@ func build(char_id: String, color_index: int, accessory_id: String, ring_col: Co
 	rmat.emission_energy_multiplier = 0.95
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mesh.material_override = rmat
-	ring_mesh.position = Vector3(0, 0.06, 0)
+	ring_mesh.position = Vector3(0, 0.08, 0)
 	ring_mesh.scale = Vector3(1, 0.32, 1)
 	add_child(ring_mesh)
 
@@ -417,15 +420,27 @@ func _gloss_mat(col: Color, rough: float, metallic: float) -> StandardMaterial3D
 	m.metallic = metallic
 	return m
 
-## Drives procedural animations from PlayerPhysics state
+## Drives silky interpolated visuals & procedural animations from PlayerPhysics state
 func update_from_physics(p: PlayerPhysics, dt: float) -> void:
-	_anim_t += dt
+	var cdt := clampf(dt, 0.001, 0.05)
+	_anim_t += cdt
 	visible = p.alive
 	if not p.alive:
+		_vis_initialized = false
 		return
 
-	global_position = p.pos
-	rotation.y = p.yaw
+	# Exponential visual smoothing eliminates physics-vs-render beat stutter & flicker!
+	if not _vis_initialized or _vis_pos.distance_to(p.pos) > 4.5:
+		_vis_pos = p.pos
+		_vis_yaw = p.yaw
+		_vis_initialized = true
+	else:
+		var p_alpha := 1.0 - exp(-22.0 * cdt)
+		_vis_pos = _vis_pos.lerp(p.pos, p_alpha)
+		_vis_yaw = lerp_angle(_vis_yaw, p.yaw, 1.0 - exp(-18.0 * cdt))
+
+	global_position = _vis_pos
+	rotation.y = _vis_yaw
 
 	var horiz_speed := Vector2(p.vel.x, p.vel.z).length()
 	var ragdoll := p.ragdoll_timer > 0.0
@@ -438,13 +453,14 @@ func update_from_physics(p: PlayerPhysics, dt: float) -> void:
 
 	frost_ring.visible = p.slow_timer > 0.0
 
-	# Hit flash / phantom glow tint
+	# Smooth hit flash / phantom glow tint (no harsh 1-frame strobe flicker!)
 	if p.hit_flash_timer > 0.0:
-		_body_mat.albedo_color = Color.WHITE
-		_head_mat.albedo_color = Color(1.0, 0.85, 0.85)
+		var fk := clampf(p.hit_flash_timer / 0.22, 0.0, 1.0) * 0.65
+		_body_mat.albedo_color = _base_body_col.lerp(Color.WHITE, fk)
+		_head_mat.albedo_color = _base_head_col.lerp(Color(1.0, 0.88, 0.88), fk)
 	elif p.phantom_timer > 0.0:
-		_body_mat.albedo_color = _base_body_col.lerp(Color(0.68, 0.48, 1.0), 0.55)
-		_head_mat.albedo_color = _base_head_col.lerp(Color(0.45, 0.96, 1.0), 0.45)
+		_body_mat.albedo_color = _base_body_col.lerp(Color(0.68, 0.48, 1.0), 0.50)
+		_head_mat.albedo_color = _base_head_col.lerp(Color(0.45, 0.96, 1.0), 0.42)
 	else:
 		_body_mat.albedo_color = _base_body_col
 		_head_mat.albedo_color = _base_head_col
@@ -482,12 +498,13 @@ func update_from_physics(p: PlayerPhysics, dt: float) -> void:
 	elif horiz_speed > 0.6:
 		var freq := clampf(horiz_speed * 1.45, 5.0, 14.0)
 		var swing := sin(_anim_t * freq)
-		body_pivot.position.y = absf(swing) * 0.11
-		body_pivot.rotation.x = clampf(horiz_speed * 0.028, 0.0, 0.28)
-		leg_l.rotation.x = swing * 0.85
-		leg_r.rotation.x = -swing * 0.85
-		arm_l.rotation.x = -swing * 0.72
-		arm_r.rotation.x = swing * 0.72
+		var anim_a := 1.0 - exp(-16.0 * cdt)
+		body_pivot.position.y = lerpf(body_pivot.position.y, absf(swing) * 0.11, anim_a)
+		body_pivot.rotation.x = lerp_angle(body_pivot.rotation.x, clampf(horiz_speed * 0.028, 0.0, 0.28), anim_a)
+		leg_l.rotation.x = lerp_angle(leg_l.rotation.x, swing * 0.85, anim_a)
+		leg_r.rotation.x = lerp_angle(leg_r.rotation.x, -swing * 0.85, anim_a)
+		arm_l.rotation.x = lerp_angle(arm_l.rotation.x, -swing * 0.72, anim_a)
+		arm_r.rotation.x = lerp_angle(arm_r.rotation.x, swing * 0.72, anim_a)
 	else:
 		# Idle happy bounce
 		body_pivot.position.y = sin(_anim_t * 3.6) * 0.035
