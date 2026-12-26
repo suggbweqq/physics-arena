@@ -230,10 +230,10 @@ func _physics_process(dt: float) -> void:
 			i -= 1
 		_sync_item_meshes(snaps)
 	else:
-		# Send live inputs to authoritative server (~18Hz + instant on button events — reduces TCP bloat!)
+		# Send live inputs to authoritative server (~12Hz + instant on button events — eliminates TCP bloat!)
 		var urgent: bool = bool(inp["jump_pressed"]) or bool(inp["slide_pressed"]) or bool(inp["attack_pressed"]) or bool(inp["throw_pressed"]) or bool(inp["ability_pressed"])
 		_input_send_acc += dt
-		if NetworkManager.is_online() and (urgent or _input_send_acc >= 0.055):
+		if NetworkManager.is_online() and (urgent or _input_send_acc >= 0.083):
 			_input_send_acc = 0.0
 			NetworkManager.send_input.rpc_id(1, inp["move"], inp["jump_held"], inp["jump_pressed"], inp["slide_pressed"], inp["attack_pressed"], inp["throw_pressed"], inp["ability_pressed"])
 
@@ -264,8 +264,14 @@ func _process(dt: float) -> void:
 	_map_builder.update_visuals(_collision, _match_time, dt)
 	var alive_sum := Vector3.ZERO
 	var alive_cnt := 0
+	var my_id := NetworkManager.get_my_peer_id()
 	for pid in _players.keys():
 		var p: PlayerPhysics = _players[pid]
+		# Smooth remote player velocity extrapolation between 12Hz snapshots (prevents stutter on high ping!)
+		if not NetworkManager.is_offline_sandbox and pid != my_id and p.alive:
+			var horiz_v := Vector3(p.vel.x, 0.0, p.vel.z)
+			if horiz_v.length() > 0.25:
+				p.pos += horiz_v * minf(dt, 0.05) * 0.65
 		var m: CharacterModel = _models.get(pid)
 		if m:
 			if not _match_active and pid == _winner_peer:
@@ -307,7 +313,7 @@ func _on_snapshot(snap: Dictionary) -> void:
 			if pid == my_id:
 				_players[pid].apply_local_reconcile(ps)
 			else:
-				_players[pid].apply_snapshot(ps, 0.42)
+				_players[pid].apply_snapshot(ps, 0.36)
 	_sync_item_meshes(snap.get("it", []))
 
 func _sync_item_meshes(items_list: Array) -> void:

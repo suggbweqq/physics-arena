@@ -1,12 +1,12 @@
 extends Node
 ## PHYSICS ARENA — Global Configuration & Physics Constants
 
-const GAME_VERSION := "2.4.0"
+const GAME_VERSION := "2.5.0"
 const MAX_ROOM_PLAYERS := 10
 const MIN_ROOM_PLAYERS := 2
 const DEFAULT_PORT := 9090
 const SERVER_TICK_RATE := 30.0
-const SNAPSHOT_RATE := 20.0
+const SNAPSHOT_RATE := 12.0
 const RECONNECT_GRACE_SEC := 45.0
 const MAX_RPC_PER_SEC := 45
 const MAX_PLAYER_SPEED_CHECK := 24.0

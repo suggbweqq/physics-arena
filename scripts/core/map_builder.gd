@@ -163,36 +163,43 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 		"jungle": _decorate_jungle_ruins()
 		"toy": _decorate_toy_factory()
 
-	# 8. King of the Arena glowing control beacon ring (hidden unless mode == king_arena)
+	# 8. King of the Arena glowing control beacon ring + floating crown diamond (no tilted tall tube!)
 	_king_ring = Node3D.new()
 	var kr_mesh := MeshInstance3D.new()
 	var ktm := TorusMesh.new()
 	ktm.inner_radius = 2.75
 	ktm.outer_radius = 3.25
+	ktm.rings = 24
+	ktm.ring_segments = 6
 	kr_mesh.mesh = ktm
 	var kmat := StandardMaterial3D.new()
 	kmat.albedo_color = Color(1.0, 0.84, 0.16)
 	kmat.emission_enabled = true
 	kmat.emission = Color(1.0, 0.78, 0.12)
-	kmat.emission_energy_multiplier = 1.6
+	kmat.emission_energy_multiplier = 1.4
 	kmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	kr_mesh.material_override = kmat
-	kr_mesh.scale = Vector3(1, 0.35, 1)
+	kr_mesh.scale = Vector3(1, 0.32, 1)
 	_king_ring.add_child(kr_mesh)
-	var pillar := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 2.6
-	pm.bottom_radius = 2.9
-	pm.height = 9.0
-	pillar.mesh = pm
-	var pmat2 := StandardMaterial3D.new()
-	pmat2.albedo_color = Color(1.0, 0.88, 0.28, 0.16)
-	pmat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pmat2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pmat2.cull_mode = BaseMaterial3D.CULL_DISABLED
-	pillar.material_override = pmat2
-	pillar.position = Vector3(0, 4.5, 0)
-	_king_ring.add_child(pillar)
+	# Subtle flat ground halo disc
+	var halo_disc := MeshInstance3D.new()
+	var hd_m := CylinderMesh.new(); hd_m.top_radius = 2.8; hd_m.bottom_radius = 2.8; hd_m.height = 0.05; hd_m.radial_segments = 24
+	halo_disc.mesh = hd_m
+	var hd_mat := StandardMaterial3D.new()
+	hd_mat.albedo_color = Color(1.0, 0.86, 0.24, 0.22)
+	hd_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hd_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_disc.material_override = hd_mat
+	halo_disc.position = Vector3(0, 0.04, 0)
+	_king_ring.add_child(halo_disc)
+	# Floating spinning golden crown gem above zone center
+	var crown_gem := MeshInstance3D.new()
+	var cg_m := BoxMesh.new(); cg_m.size = Vector3(0.85, 0.85, 0.85)
+	crown_gem.mesh = cg_m
+	crown_gem.material_override = kmat
+	crown_gem.position = Vector3(0, 2.2, 0)
+	crown_gem.rotation_degrees = Vector3(35, 0, 45)
+	_king_ring.add_child(crown_gem)
 	_king_ring.visible = false
 	add_child(_king_ring)
 

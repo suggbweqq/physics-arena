@@ -118,19 +118,19 @@ func _process(dt: float) -> void:
 			_input_t = 0.0
 			var mv := Vector2(sin(_t * 2.0), cos(_t * 2.0))
 			NetworkManager.send_input.rpc_id(1, mv, false, snaps == 5, snaps == 10, snaps == 15, snaps == 20, snaps == 25)
-		if test_reconnect and not sent_dc and snaps >= 18:
+		if test_reconnect and not sent_dc and snaps >= 12:
 			sent_dc = true
 			rc_wait_t = 0.0
 			print("[%s] SIMULATING_DISCONNECT at snaps=%d" % [bot_name, snaps])
 			NetworkManager.disconnect_net(false)
 			return
 		if test_reconnect:
-			if did_reconnect and snaps_after_rc >= 18:
+			if did_reconnect and snaps_after_rc >= 12:
 				print("MP_RECONNECT_PASS name=%s snaps=%d rc_snaps=%d moved=%.2f" % [bot_name, snaps, snaps_after_rc, moved_dist])
 				_done = true
 				NetworkManager.disconnect_net()
 				get_tree().quit(0)
-		elif snaps >= 40 and moved_dist > 0.6:
+		elif snaps >= 26 and moved_dist > 0.6:
 			print("MP_CLIENT_PASS name=%s snaps=%d moved=%.2f max_members=%d" % [bot_name, snaps, moved_dist, max_members])
 			_done = true
 			NetworkManager.disconnect_net()
