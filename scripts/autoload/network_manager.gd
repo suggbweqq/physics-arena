@@ -106,7 +106,7 @@ func _send_wake_ping(url: String) -> void:
 	if _http_wake:
 		_http_wake.queue_free()
 	_http_wake = HTTPRequest.new()
-	_http_wake.timeout = 35.0
+	_http_wake.timeout = 55.0
 	add_child(_http_wake)
 	_http_wake.request_completed.connect(_on_wake_done)
 	var err := _http_wake.request(url)
@@ -179,8 +179,12 @@ func _on_connected_to_server() -> void:
 func _on_connection_failed() -> void:
 	if is_server:
 		return
-	_set_state("disconnected", "Could not reach server. Retry or check server URL.")
-	room_error.emit("Server unreachable. If using a free sleeping host, wait a few seconds and retry.")
+	if _wants_connected and _last_room_code != "":
+		_set_state("connecting", "Server waking up... retrying automatically")
+		_auto_reconnect_timer = 2.5
+		return
+	_set_state("disconnected", "Could not reach server. Retry in a moment.")
+	room_error.emit("Server unreachable. If Render Free Tier is waking up, wait ~30s and retry.")
 
 func _on_server_disconnected() -> void:
 	if is_server:
