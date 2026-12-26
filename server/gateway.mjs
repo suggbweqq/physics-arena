@@ -60,7 +60,9 @@ const server = http.createServer((req, res) => {
 
 server.on("upgrade", (req, clientSocket, head) => {
   activeWsConnections++;
+  clientSocket.setNoDelay(true);
   const upstream = net.connect(GODOT_PORT, GODOT_HOST, () => {
+    upstream.setNoDelay(true);
     // Forward exact HTTP Upgrade handshake to Godot WebSocketMultiplayerPeer
     let rawHeaders = `${req.method} / HTTP/${req.httpVersion}\r\n`;
     for (let i = 0; i < req.rawHeaders.length; i += 2) {

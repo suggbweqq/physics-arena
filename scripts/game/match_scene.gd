@@ -230,25 +230,25 @@ func _physics_process(dt: float) -> void:
 			i -= 1
 		_sync_item_meshes(snaps)
 	else:
-		# Send live inputs to authoritative server (~25Hz + instant on button events)
+		# Send live inputs to authoritative server (~18Hz + instant on button events — reduces TCP bloat!)
 		var urgent: bool = bool(inp["jump_pressed"]) or bool(inp["slide_pressed"]) or bool(inp["attack_pressed"]) or bool(inp["throw_pressed"]) or bool(inp["ability_pressed"])
 		_input_send_acc += dt
-		if NetworkManager.is_online() and (urgent or _input_send_acc >= 0.04):
+		if NetworkManager.is_online() and (urgent or _input_send_acc >= 0.055):
 			_input_send_acc = 0.0
 			NetworkManager.send_input.rpc_id(1, inp["move"], inp["jump_held"], inp["jump_pressed"], inp["slide_pressed"], inp["attack_pressed"], inp["throw_pressed"], inp["ability_pressed"])
 
-		# Subtle responsive local prediction for crisp touch feel
+		# Instant 0ms local prediction for ALL controls (hits/KOs/scores remain 100% server-authoritative!)
 		if _players.has(my_id):
 			var me: PlayerPhysics = _players[my_id]
 			me.in_move = inp["move"]
 			me.in_jump_held = inp["jump_held"]
 			if inp["jump_pressed"]: me.in_jump_pressed = true
 			if inp["slide_pressed"]: me.in_slide_pressed = true
+			if inp["attack_pressed"]: me.in_attack_pressed = true
+			if inp["throw_pressed"]: me.in_throw_pressed = true
+			if inp["ability_pressed"]: me.in_ability_pressed = true
 			var ev := me.step(_collision, _match_time, dt)
-			if ev["landed"]:
-				_camera.trigger_land_dip(0.32)
-				_vfx.dust(me.pos)
-				AudioManager.play_sfx("land", 0.08, 0.7)
+			_play_local_step_fx(me, ev)
 
 func _play_local_step_fx(me: PlayerPhysics, ev: Dictionary) -> void:
 	if ev["jumped"]: AudioManager.play_sfx("jump"); _vfx.dust(me.pos)
@@ -304,8 +304,10 @@ func _on_snapshot(snap: Dictionary) -> void:
 	for ps in snap.get("pl", []):
 		var pid: int = int(ps["id"])
 		if _players.has(pid):
-			# Stronger reconciliation blend for remote players, smoother for local predicted player
-			_players[pid].apply_snapshot(ps, 0.28 if pid == my_id else 0.55)
+			if pid == my_id:
+				_players[pid].apply_local_reconcile(ps)
+			else:
+				_players[pid].apply_snapshot(ps, 0.42)
 	_sync_item_meshes(snap.get("it", []))
 
 func _sync_item_meshes(items_list: Array) -> void:
@@ -434,8 +436,9 @@ func _on_match_event(ev: Dictionary) -> void:
 			AudioManager.play_sfx("hit")
 			_camera.add_shake(0.22)
 		"ability":
-			AudioManager.play_sfx("ability")
-			_vfx.burst(ev.get("p", Vector3.ZERO), UITheme.COL_PURPLE, 10, 8.5)
+			if int(ev.get("id", -1)) != NetworkManager.get_my_peer_id():
+				AudioManager.play_sfx("ability")
+				_vfx.burst(ev.get("p", Vector3.ZERO), UITheme.COL_PURPLE, 10, 8.5)
 		"ko":
 			AudioManager.play_sfx("ko")
 			_camera.add_shake(0.45)
@@ -449,6 +452,9 @@ func _on_match_event(ev: Dictionary) -> void:
 		"toast":
 			_hud.show_toast(str(ev.get("msg", "")), 2.0)
 		"sfx":
+			# Avoid double-playing sounds already triggered by local 0ms prediction
+			if int(ev.get("id", -1)) == NetworkManager.get_my_peer_id() and str(ev["k"]) in ["jump", "slide", "attack", "throw"]:
+				return
 			AudioManager.play_sfx(str(ev["k"]), 0.08, 0.7)
 
 func _on_match_ended(results: Dictionary) -> void:

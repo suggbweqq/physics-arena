@@ -358,3 +358,41 @@ func apply_snapshot(s: Dictionary, lerp_pos: float = 0.35) -> void:
 	kos = int(s["ko"])
 	lives = int(s["lv"])
 	ability_cd = float(s["acd"])
+
+## Soft reconciliation for the local predicted player — prevents stale-snapshot rubber-banding
+## while keeping authoritative server control over alive/score/KO/lives/ragdoll knockback.
+func apply_local_reconcile(s: Dictionary) -> void:
+	var srv_pos: Vector3 = s["p"]
+	var srv_alive: bool = bool(s["al"])
+	var srv_ragdoll: bool = bool(s["rg"])
+	var err: float = pos.distance_to(srv_pos)
+
+	# Teleport / respawn / KO mismatch always snaps immediately
+	if srv_alive != alive or err > 5.0:
+		pos = srv_pos
+		vel = s["v"]
+		grounded = bool(s["g"])
+	elif srv_ragdoll:
+		# Authoritative knockback / explosion hit takes control immediately
+		pos = pos.lerp(srv_pos, 0.35)
+		vel = s["v"]
+		ragdoll_timer = maxf(ragdoll_timer, 0.32)
+		grounded = bool(s["g"])
+	elif err > 0.95:
+		# Gentle drift correction only when mismatch is meaningful
+		pos = pos.lerp(srv_pos, 0.18)
+
+	# Authoritative status & progression
+	alive = srv_alive
+	score = int(s["sc"])
+	kos = int(s["ko"])
+	lives = int(s["lv"])
+	if bool(s["sw"]):
+		slow_timer = maxf(slow_timer, 0.22)
+	if bool(s["sh"]):
+		shield_timer = maxf(shield_timer, 0.22)
+	if bool(s["ph"]):
+		phantom_timer = maxf(phantom_timer, 0.22)
+	# Keep local predicted ability_cd unless server reports a longer authoritative cooldown
+	if float(s["acd"]) > ability_cd + 0.6:
+		ability_cd = float(s["acd"])

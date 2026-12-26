@@ -418,6 +418,8 @@ func _build_sky_backdrop(theme: String) -> void:
 	var sp := SphereMesh.new()
 	sp.radius = 5.2 if theme == "space" else 4.2
 	sp.height = sp.radius * 2.0
+	sp.radial_segments = 16
+	sp.rings = 8
 	body.mesh = sp
 	var bmat := StandardMaterial3D.new()
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -455,7 +457,8 @@ func _build_sky_backdrop(theme: String) -> void:
 			mc.top_radius = randf_range(0.8, 2.4)
 			mc.bottom_radius = randf_range(7.0, 12.0)
 			mc.height = randf_range(8.0, 16.0)
-			mc.radial_segments = 7
+			mc.radial_segments = 6
+			mc.rings = 1
 			mt.mesh = mc; mt.material_override = hmat
 			mt.position = Vector3(cos(a) * 62.0, 0.5, sin(a) * 62.0)
 			add_child(mt)
@@ -474,6 +477,8 @@ func _add_cloud_puff(pos: Vector3, col: Color, s: float) -> void:
 		var sm := SphereMesh.new()
 		sm.radius = s * 0.50
 		sm.height = s * 0.72
+		sm.radial_segments = 8
+		sm.rings = 4
 		puff.mesh = sm
 		puff.material_override = under_mat if off.y < 0.0 else mat
 		puff.position = off
