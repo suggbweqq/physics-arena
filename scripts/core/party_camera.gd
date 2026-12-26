@@ -1,51 +1,66 @@
 class_name PartyCamera
 extends Camera3D
-## Polished third-person arena camera with smooth follow, intelligent framing,
-## landing response, controlled shake, collision clamp & menu/podium orbit mode.
+## Silky frame-rate-independent third-person arena camera.
+## Separates clean smoothed base transform from transient shake so the map NEVER jitters or drifts.
 
 var target_pos: Vector3 = Vector3.ZERO
 var focus_mode: String = "follow" # "follow", "orbit", "podium"
 var _orbit_t: float = 0.0
 var _shake_amp: float = 0.0
 var _land_dip: float = 0.0
+var _smooth_pos: Vector3 = Vector3(0, 14, 18)
+var _smooth_look: Vector3 = Vector3.ZERO
+var _initialized: bool = false
 
 func add_shake(amount: float) -> void:
-	_shake_amp = minf(1.2, _shake_amp + amount)
+	# Gentle capped micro-shake only — never violent screen rattle
+	_shake_amp = minf(0.28, _shake_amp + amount * 0.35)
 
-func trigger_land_dip(amount := 0.45) -> void:
-	_land_dip = minf(0.85, _land_dip + amount)
+func trigger_land_dip(amount := 0.14) -> void:
+	_land_dip = minf(0.22, _land_dip + amount * 0.45)
 
 func update_camera(focus: Vector3, dt: float, alive_center: Vector3 = Vector3.ZERO) -> void:
-	_orbit_t += dt
-	_shake_amp = maxf(0.0, _shake_amp - dt * 2.8)
-	_land_dip = maxf(0.0, _land_dip - dt * 2.2)
+	var cdt := clampf(dt, 0.001, 0.05)
+	_orbit_t += cdt
+	_shake_amp = maxf(0.0, _shake_amp - cdt * 1.8)
+	_land_dip = maxf(0.0, _land_dip - cdt * 1.6)
 
 	var desired_pos := Vector3(0, 14, 18)
-	var look_at_pos := Vector3.ZERO
+	var desired_look := Vector3.ZERO
 
 	if focus_mode == "orbit":
-		var ang := _orbit_t * 0.22
-		desired_pos = Vector3(cos(ang) * 23.0, 12.5 + sin(_orbit_t * 0.45) * 1.2, sin(ang) * 23.0)
-		look_at_pos = Vector3(0, 1.0, 0)
+		var ang := _orbit_t * 0.20
+		desired_pos = Vector3(cos(ang) * 23.0, 12.2 + sin(_orbit_t * 0.4) * 0.9, sin(ang) * 23.0)
+		desired_look = Vector3(0, 1.0, 0)
 	elif focus_mode == "podium":
-		desired_pos = focus + Vector3(sin(_orbit_t * 0.5) * 2.2, 2.8, 7.2)
-		look_at_pos = focus + Vector3(0, 1.2, 0)
+		desired_pos = focus + Vector3(sin(_orbit_t * 0.45) * 2.0, 2.8, 7.2)
+		desired_look = focus + Vector3(0, 1.2, 0)
 	else:
-		# Intelligent party framing blending local player + arena center
 		var dist := clampf(float(SaveSystem.data.get("camera_distance", 14.0)), 10.0, 22.0)
-		var blended := focus.lerp(alive_center, 0.22)
-		look_at_pos = Vector3(blended.x, maxf(-0.5, blended.y + 1.0), blended.z)
-		desired_pos = look_at_pos + Vector3(0, dist * 0.78 - _land_dip, dist * 0.92)
-		# Prevent camera dipping below floor/sea
-		desired_pos.y = maxf(desired_pos.y, 4.5)
+		# Keep framing anchored gently near local player & arena center without remote snap jerks
+		var blended := focus.lerp(Vector3.ZERO, 0.25)
+		desired_look = Vector3(blended.x, maxf(-0.4, blended.y * 0.6 + 0.8), blended.z)
+		desired_pos = desired_look + Vector3(0, dist * 0.80 - _land_dip, dist * 0.92)
+		desired_pos.y = maxf(desired_pos.y, 4.8)
 
-	global_position = global_position.lerp(desired_pos, clampf(5.5 * dt, 0.0, 1.0))
+	if not _initialized:
+		_smooth_pos = desired_pos
+		_smooth_look = desired_look
+		_initialized = true
+	else:
+		# Exponential frame-rate-independent damping (zero jitter at 30/60/90/120 FPS!)
+		var alpha := 1.0 - exp(-6.5 * cdt)
+		_smooth_pos = _smooth_pos.lerp(desired_pos, alpha)
+		_smooth_look = _smooth_look.lerp(desired_look, alpha)
 
-	if _shake_amp > 0.005:
-		global_position += Vector3(
-			randf_range(-1, 1) * _shake_amp,
-			randf_range(-1, 1) * _shake_amp * 0.65,
-			randf_range(-1, 1) * _shake_amp * 0.4
+	# Apply transient shake offset strictly on final render transform (NEVER mutates _smooth_pos!)
+	var final_pos := _smooth_pos
+	if _shake_amp > 0.008:
+		final_pos += Vector3(
+			sin(_orbit_t * 53.0) * _shake_amp,
+			cos(_orbit_t * 47.0) * _shake_amp * 0.6,
+			0.0
 		)
 
-	look_at(look_at_pos, Vector3.UP)
+	global_position = final_pos
+	look_at(_smooth_look, Vector3.UP)

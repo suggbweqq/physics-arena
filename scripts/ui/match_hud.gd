@@ -157,7 +157,8 @@ func show_countdown(val: int) -> void:
 	_countdown_lbl.text = "GO!" if val <= 0 else str(val)
 	if val <= 0:
 		await get_tree().create_timer(0.65).timeout
-		_countdown_lbl.text = ""
+		if is_inside_tree() and _countdown_lbl:
+			_countdown_lbl.text = ""
 
 func set_status_overlay(show_it: bool, msg := "") -> void:
 	_status_overlay.visible = show_it

@@ -26,6 +26,7 @@ var _sandbox_king_timer: float = 14.0
 var _sandbox_king_idx: int = 0
 var _match_time: float = 0.0
 var _time_left: float = 150.0
+var _hud_update_acc: float = 0.0
 var _match_active: bool = true
 var _winner_peer: int = 0
 var _input_send_acc: float = 0.0
@@ -66,7 +67,11 @@ func _setup_scene_nodes() -> void:
 	touch_layer.add_child(_touch)
 
 func _setup_offline_sandbox() -> void:
-	_map_id = str(SaveSystem.data.get("sandbox_map", "sky_islands"))
+	var cfg_map := str(SaveSystem.data.get("sandbox_map", "sky_islands"))
+	if cfg_map == "auto":
+		_map_id = MapDB.MAPS[randi() % MapDB.MAPS.size()]["id"]
+	else:
+		_map_id = cfg_map
 	_mode_id = str(SaveSystem.data.get("sandbox_mode", "lps"))
 	_sandbox_bomb_rain = bool(SaveSystem.data.get("sandbox_bomb_rain", false))
 	var mode := ModeDB.get_mode(_mode_id)
@@ -256,8 +261,8 @@ func _play_local_step_fx(me: PlayerPhysics, ev: Dictionary) -> void:
 	if ev["slid"]: AudioManager.play_sfx("slide"); _vfx.dust(me.pos)
 	if ev["attacked"]: AudioManager.play_sfx("attack")
 	if ev["threw"]: AudioManager.play_sfx("throw")
-	if ev["hit_pad"]: AudioManager.play_sfx("bounce"); _camera.add_shake(0.22)
-	if ev["hit_bumper"]: AudioManager.play_sfx("hit"); _camera.add_shake(0.35); _vfx.hit_sparks(me.pos)
+	if ev["hit_pad"]: AudioManager.play_sfx("bounce")
+	if ev["hit_bumper"]: AudioManager.play_sfx("hit"); _camera.add_shake(0.18); _vfx.hit_sparks(me.pos)
 	if ev["ability"] != "": AudioManager.play_sfx("ability"); _vfx.burst(me.pos + Vector3(0, 0.8, 0), UITheme.COL_CYAN, 10, 8.0)
 
 func _process(dt: float) -> void:
@@ -296,11 +301,20 @@ func _process(dt: float) -> void:
 		_camera.focus_mode = "follow"
 		_camera.update_camera(focus, dt, center)
 
-	var t_val := _time_left if not NetworkManager.is_offline_sandbox else -1.0
-	_hud.update_scores(_players.values(), t_val)
+	# Throttle HUD scoreboard sorting & Label updates to ~8Hz (kills 60fps GC micro-stutter!)
+	_hud_update_acc += dt
+	if _hud_update_acc >= 0.12:
+		_hud_update_acc = 0.0
+		var t_val := _time_left if not NetworkManager.is_offline_sandbox else -1.0
+		_hud.update_scores(_players.values(), t_val)
 
 func _on_snapshot(snap: Dictionary) -> void:
-	_match_time = float(snap["mt"])
+	# Smoothly track server match_time instead of hard-snapping (stops moving platforms from shaking!)
+	var srv_mt := float(snap["mt"])
+	if absf(srv_mt - _match_time) > 0.65:
+		_match_time = srv_mt
+	else:
+		_match_time = lerpf(_match_time, srv_mt, 0.10)
 	_time_left = float(snap["tl"])
 	_king_pos = snap.get("kp", Vector3.ZERO)
 	if _mode_id == "king_arena":
@@ -432,21 +446,20 @@ func _on_match_event(ev: Dictionary) -> void:
 		"explosion":
 			_vfx.explosion(ev["p"])
 			AudioManager.play_sfx("explosion")
-			_camera.add_shake(0.62)
+			_camera.add_shake(0.32)
 		"freeze":
 			_vfx.freeze_blast(ev["p"])
 			AudioManager.play_sfx("freeze")
 		"hit":
 			_vfx.hit_sparks(ev["p"])
 			AudioManager.play_sfx("hit")
-			_camera.add_shake(0.22)
 		"ability":
 			if int(ev.get("id", -1)) != NetworkManager.get_my_peer_id():
 				AudioManager.play_sfx("ability")
 				_vfx.burst(ev.get("p", Vector3.ZERO), UITheme.COL_PURPLE, 10, 8.5)
 		"ko":
 			AudioManager.play_sfx("ko")
-			_camera.add_shake(0.45)
+			_camera.add_shake(0.24)
 			var vic_id := int(ev["id"])
 			if _players.has(vic_id):
 				_hud.show_toast("%s KNOCKED OUT!" % _players[vic_id].player_name, 1.8)

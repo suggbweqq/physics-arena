@@ -7,7 +7,7 @@ var _moving_nodes: Array = [] # [{ node, data }]
 var _bumper_nodes: Array = [] # [{ node, data }]
 var _hazard_mat: StandardMaterial3D
 var _hazard_uv_speed: Vector2 = Vector2.ZERO
-var _ambient_props: Array[Node3D] = []
+var _ambient_props: Array = [] # [{ node, base_y, phase }]
 var _king_ring: Node3D
 var _soccer_goals: Node3D
 var _textures: Dictionary = {}
@@ -145,7 +145,7 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 		wn.material_override = wmat
 		wn.position = wz["pos"]
 		add_child(wn)
-		_ambient_props.append(wn)
+		_ambient_props.append({"node": wn, "base_y": wn.position.y, "phase": randf() * TAU})
 
 	# 6. Hazard sea / lava / cloud bed
 	_build_hazard(m)
@@ -391,7 +391,7 @@ func _decorate_cloud_kingdom() -> void:
 		stand.position = Vector3(sx * 20.0, 5.5, -14.0)
 		stand.rotation_degrees = Vector3(0, sx * -22, 0)
 		add_child(stand)
-		_ambient_props.append(stand)
+		_ambient_props.append({"node": stand, "base_y": stand.position.y, "phase": sx * 1.2})
 
 func _add_palm_tree(pos: Vector3) -> void:
 	var tree := Node3D.new()
@@ -491,7 +491,7 @@ func _add_cloud_puff(pos: Vector3, col: Color, s: float) -> void:
 		puff.position = off
 		cloud.add_child(puff)
 	add_child(cloud)
-	_ambient_props.append(cloud)
+	_ambient_props.append({"node": cloud, "base_y": pos.y, "phase": randf() * TAU})
 
 func _decorate_ice_fortress() -> void:
 	for i in range(8):
@@ -561,7 +561,7 @@ func _decorate_space_station() -> void:
 		ring.position = Vector3(cos(a) * 24.0, sin(a) * 3.0, sin(a) * 24.0)
 		ring.rotation.y = -a
 		add_child(ring)
-		_ambient_props.append(ring)
+		_ambient_props.append({"node": ring, "base_y": ring.position.y, "phase": a})
 	# Crisp distant starfield orbs for unmistakable space feel
 	var smat := StandardMaterial3D.new()
 	smat.albedo_color = Color(0.95, 0.98, 1.0)
@@ -617,10 +617,10 @@ func update_visuals(collision: ArenaCollision, t: float, dt: float) -> void:
 		bn["node"].rotation.y += dt * 2.2
 	if _hazard_mat and _hazard_uv_speed.length_squared() > 0.0:
 		_hazard_mat.uv1_offset += Vector3(_hazard_uv_speed.x, _hazard_uv_speed.y, 0.0) * dt
-	for i in range(_ambient_props.size()):
-		var p := _ambient_props[i]
-		p.position.y += sin(t * 1.1 + i) * 0.006
+	for ap in _ambient_props:
+		var p: Node3D = ap["node"]
+		p.position.y = float(ap["base_y"]) + sin(t * 1.0 + float(ap["phase"])) * 0.24
 		if p is MeshInstance3D and p.mesh is TorusMesh:
-			p.rotation.y += dt * 2.8
+			p.rotation.y += dt * 2.2
 	if _king_ring and _king_ring.visible:
 		_king_ring.rotation.y += dt * 1.6

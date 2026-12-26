@@ -96,6 +96,7 @@ func apply_graphics() -> void:
 		vp.scaling_3d_scale = clampf(float(data.get("resolution_scale", 0.9)), 0.55, 1.0)
 	var fps := int(data.get("fps_limit", 60))
 	Engine.max_fps = fps
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	# Shadow atlas size adjusted softly by preset
 	var q := str(data.get("graphics_preset", "medium"))
 	var shadow_sz := 1024

@@ -210,7 +210,12 @@ func _build_create_dialog(root: Control) -> void:
 	_sel_summary_lbl = UITheme.make_label("", 13, UITheme.COL_CYAN, 2)
 	v.add_child(_sel_summary_lbl)
 
-	v.add_child(UITheme.make_label("Map (10 Maps):", 14, Color(0.85, 0.92, 1.0), 2))
+	v.add_child(UITheme.make_label("Map (AUTO or Choose Manually):", 14, Color(0.85, 0.92, 1.0), 2))
+	var auto_mb := Button.new(); auto_mb.text = "🎲 AUTO MAP (RANDOM EVERY MATCH)"
+	UITheme.style_button(auto_mb, UITheme.COL_GOLD, 10, 12)
+	auto_mb.pressed.connect(func(): _selected_map = "auto"; _refresh_create_dialog())
+	v.add_child(auto_mb)
+	_dlg_map_btns["auto"] = auto_mb
 	var map_row := GridContainer.new(); map_row.columns = 5
 	map_row.add_theme_constant_override("h_separation", 5); map_row.add_theme_constant_override("v_separation", 5)
 	for m in MapDB.MAPS:
@@ -272,9 +277,9 @@ func _build_create_dialog(root: Control) -> void:
 
 func _refresh_create_dialog() -> void:
 	if not _sel_summary_lbl: return
-	var mp := MapDB.get_map(_selected_map)
+	var map_name := "AUTO (Random)" if _selected_map == "auto" else MapDB.get_map(_selected_map)["name"]
 	var md := ModeDB.get_mode(_selected_mode)
-	_sel_summary_lbl.text = "Selected: %s  •  %s  •  Sky Bomb Rain: %s" % [mp["name"], md["short_name"], "ON" if _selected_bomb_rain else "OFF"]
+	_sel_summary_lbl.text = "Selected: %s  •  %s  •  Sky Bomb Rain: %s" % [map_name, md["short_name"], "ON" if _selected_bomb_rain else "OFF"]
 	for k in _dlg_map_btns.keys():
 		_dlg_map_btns[k].modulate = Color(1, 1, 1) if k == _selected_map else Color(0.62, 0.66, 0.74)
 	for k in _dlg_mode_btns.keys():

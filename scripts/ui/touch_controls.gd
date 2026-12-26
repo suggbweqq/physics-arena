@@ -38,9 +38,14 @@ func _apply_settings() -> void:
 	queue_redraw()
 
 func set_ability_info(label_text: String, cd_left: float, cd_max: float) -> void:
+	var new_cd := maxf(0.0, cd_left)
+	var new_ratio := clampf(new_cd / maxf(0.01, cd_max), 0.0, 1.0)
+	# Only redraw 2D touch layer when value actually changed (kills 60fps CanvasItem stutter!)
+	if label_text == _ability_label and absf(new_ratio - _ability_cd_ratio) < 0.015 and absf(new_cd - _ability_cd_sec) < 0.12:
+		return
 	_ability_label = label_text
-	_ability_cd_sec = maxf(0.0, cd_left)
-	_ability_cd_ratio = clampf(cd_left / maxf(0.01, cd_max), 0.0, 1.0)
+	_ability_cd_sec = new_cd
+	_ability_cd_ratio = new_ratio
 	queue_redraw()
 
 func _layout_controls() -> void:

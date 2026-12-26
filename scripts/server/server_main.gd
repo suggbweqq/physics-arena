@@ -21,6 +21,7 @@ class RoomState:
 	var is_public: bool = true
 	var host_peer: int = 0
 	var map_id: String = "sky_islands"
+	var auto_map: bool = false
 	var mode_id: String = "lps"
 	var bomb_rain_enabled: bool = false
 	var phase: String = "lobby" # lobby, countdown, playing, results
@@ -142,7 +143,8 @@ func _on_create_room(peer_id: int, raw_profile: Dictionary, is_public: bool, map
 	r.code = _gen_code()
 	r.is_public = is_public
 	r.host_peer = peer_id
-	r.map_id = MapDB.get_map(map_id)["id"]
+	r.auto_map = (map_id == "auto")
+	r.map_id = MapDB.MAPS[_rng.randi() % MapDB.MAPS.size()]["id"] if r.auto_map else MapDB.get_map(map_id)["id"]
 	r.mode_id = ModeDB.get_mode(mode_id)["id"]
 	r.bomb_rain_enabled = bomb_rain
 	rooms[r.code] = r
@@ -225,7 +227,11 @@ func _on_update_settings(peer_id: int, map_id: String, mode_id: String, bomb_rai
 	if not _check_rate(peer_id) or not peer_to_room.has(peer_id): return
 	var r: RoomState = rooms[peer_to_room[peer_id]]
 	if r.host_peer != peer_id or r.phase != "lobby": return
-	r.map_id = MapDB.get_map(map_id)["id"]
+	r.auto_map = (map_id == "auto")
+	if r.auto_map:
+		r.map_id = MapDB.MAPS[_rng.randi() % MapDB.MAPS.size()]["id"]
+	else:
+		r.map_id = MapDB.get_map(map_id)["id"]
 	r.mode_id = ModeDB.get_mode(mode_id)["id"]
 	r.bomb_rain_enabled = bomb_rain
 	_broadcast_room_state(r)
@@ -332,6 +338,7 @@ func _broadcast_room_state(r: RoomState) -> void:
 		"is_public": r.is_public,
 		"host_peer": r.host_peer,
 		"map_id": r.map_id,
+		"auto_map": r.auto_map,
 		"mode_id": r.mode_id,
 		"bomb_rain": r.bomb_rain_enabled,
 		"phase": r.phase,
@@ -358,6 +365,7 @@ func _build_match_payload(r: RoomState) -> Dictionary:
 	return {
 		"code": r.code,
 		"map_id": r.map_id,
+		"auto_map": r.auto_map,
 		"mode_id": r.mode_id,
 		"time_left": r.time_left,
 		"players": plist,
@@ -366,6 +374,14 @@ func _build_match_payload(r: RoomState) -> Dictionary:
 
 func _begin_match(r: RoomState) -> void:
 	r.phase = "playing"
+	if r.auto_map:
+		# Pick a fresh random map every match/rematch without repeating the previous one!
+		var prev_id := r.map_id
+		for _try in range(6):
+			var cand: String = MapDB.MAPS[_rng.randi() % MapDB.MAPS.size()]["id"]
+			if cand != prev_id:
+				r.map_id = cand
+				break
 	r.collision = ArenaCollision.new()
 	r.collision.setup(r.map_id)
 	var mode := ModeDB.get_mode(r.mode_id)
@@ -705,6 +721,7 @@ func _finish_match(r: RoomState) -> void:
 	)
 	var res := {
 		"map_id": r.map_id,
+		"auto_map": r.auto_map,
 		"mode_id": r.mode_id,
 		"standings": standings,
 	}

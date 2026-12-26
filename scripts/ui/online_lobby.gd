@@ -86,7 +86,12 @@ func _ready() -> void:
 	var cfg_scroll := ScrollContainer.new()
 	cfg_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var cv := VBoxContainer.new(); cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; cv.add_theme_constant_override("separation", 8)
-	cv.add_child(UITheme.make_label("MAP SELECTION (10 MAPS)", 16, UITheme.COL_GOLD, 3))
+	cv.add_child(UITheme.make_label("MAP SELECTION (AUTO OR 10 MAPS)", 16, UITheme.COL_GOLD, 3))
+	var auto_b := Button.new(); auto_b.text = "🎲 AUTO MAP (RANDOM)"
+	UITheme.style_button(auto_b, UITheme.COL_GOLD, 10, 12)
+	auto_b.pressed.connect(func(): _host_set_settings("auto", str(NetworkManager.current_room.get("mode_id", "lps")), bool(NetworkManager.current_room.get("bomb_rain", false))))
+	cv.add_child(auto_b)
+	_map_btns["auto"] = auto_b
 	var mg := GridContainer.new(); mg.columns = 2
 	mg.add_theme_constant_override("h_separation", 6); mg.add_theme_constant_override("v_separation", 6)
 	for m in MapDB.MAPS:
@@ -167,6 +172,7 @@ func _refresh(st: Dictionary) -> void:
 		return
 	var code := str(st.get("code", "------"))
 	var map_id := str(st.get("map_id", "sky_islands"))
+	var auto_map := bool(st.get("auto_map", false))
 	var mode_id := str(st.get("mode_id", "lps"))
 	var rain_on := bool(st.get("bomb_rain", false))
 	var host_id := int(st.get("host_peer", 0))
@@ -175,7 +181,7 @@ func _refresh(st: Dictionary) -> void:
 	var members: Array = st.get("members", [])
 
 	_code_lbl.text = "ROOM: %s" % code
-	_map_info_lbl.text = MapDB.get_map(map_id)["desc"]
+	_map_info_lbl.text = "AUTO: picks a fresh random map every match/rematch!" if auto_map else MapDB.get_map(map_id)["desc"]
 	_mode_info_lbl.text = ModeDB.get_mode(mode_id)["desc"]
 	if _rain_toggle_btn:
 		_rain_toggle_btn.text = "SKY BOMB RAIN: %s" % ("ON" if rain_on else "OFF")
@@ -184,7 +190,8 @@ func _refresh(st: Dictionary) -> void:
 
 	for k in _map_btns.keys():
 		_map_btns[k].disabled = not is_host
-		_map_btns[k].modulate = Color(1, 1, 1) if k == map_id else Color(0.68, 0.72, 0.78)
+		var active: bool = (k == "auto" and auto_map) or (not auto_map and k == map_id)
+		_map_btns[k].modulate = Color(1, 1, 1) if active else Color(0.62, 0.66, 0.74)
 	for k in _mode_btns.keys():
 		_mode_btns[k].disabled = not is_host
 		_mode_btns[k].modulate = Color(1, 1, 1) if k == mode_id else Color(0.68, 0.72, 0.78)
