@@ -10,11 +10,12 @@ var pos: Vector3 = Vector3.ZERO
 var vel: Vector3 = Vector3.ZERO
 var fuse: float = 2.4
 var radius: float = 0.42
-var bounce: float = 0.55
+var bounce: float = 0.28
+var ground_drag: float = 11.5
 var stuck: bool = false
 var exploded: bool = false
 var blast_radius: float = 4.6
-var blast_impulse: float = 21.5
+var blast_impulse: float = 21.0
 
 func setup(p_id: int, p_kind: String, p_owner: int, p_pos: Vector3, p_vel: Vector3) -> void:
 	id = p_id
@@ -26,36 +27,50 @@ func setup(p_id: int, p_kind: String, p_owner: int, p_pos: Vector3, p_vel: Vecto
 	exploded = false
 	match p_kind:
 		"bounce":
-			fuse = 2.6
-			bounce = 0.90
+			fuse = 2.1
+			bounce = 0.62
+			ground_drag = 5.5
 			blast_radius = 4.4
-			blast_impulse = 22.0
+			blast_impulse = 21.5
 		"sticky":
-			fuse = 2.0
-			bounce = 0.05
-			blast_radius = 4.8
-			blast_impulse = 23.0
-		"freeze":
 			fuse = 1.65
-			bounce = 0.4
+			bounce = 0.0
+			ground_drag = 20.0
+			blast_radius = 4.8
+			blast_impulse = 22.5
+		"freeze":
+			fuse = 1.45
+			bounce = 0.22
+			ground_drag = 12.0
 			blast_radius = 5.4
 			blast_impulse = 11.0
 		"bumper":
 			fuse = 5.5
-			bounce = 0.25
+			bounce = 0.2
+			ground_drag = 12.0
 			blast_radius = 2.6
 			blast_impulse = 19.0
+		"ball":
+			# Giant bouncy physics soccer ball (never detonates!)
+			radius = 1.25
+			fuse = 9999.0
+			bounce = 0.72
+			ground_drag = 1.65
+			blast_radius = 0.0
+			blast_impulse = 0.0
 		_:
-			fuse = 2.25
-			bounce = 0.52
+			fuse = 1.85
+			bounce = 0.28
+			ground_drag = 11.5
 			blast_radius = 4.6
-			blast_impulse = 21.5
+			blast_impulse = 21.0
 
 ## Steps physics; returns true when item explodes/expires this tick
 func step(collision: ArenaCollision, match_time: float, dt: float) -> bool:
 	if exploded:
 		return false
-	fuse -= dt
+	if kind != "ball":
+		fuse -= dt
 	if kind == "bumper":
 		# Stationary defensive shock bumper dropped by Engineer
 		vel.y -= GameConfig.GRAVITY * collision.gravity_mult * dt
@@ -65,8 +80,8 @@ func step(collision: ArenaCollision, match_time: float, dt: float) -> bool:
 		vel = rb["vel"]
 		if rb["grounded"]:
 			vel.y = 0.0
-			vel.x *= maxf(0.0, 1.0 - 8.0 * dt)
-			vel.z *= maxf(0.0, 1.0 - 8.0 * dt)
+			vel.x *= maxf(0.0, 1.0 - 10.0 * dt)
+			vel.z *= maxf(0.0, 1.0 - 10.0 * dt)
 		if fuse <= 0.0 or pos.y < collision.kill_y:
 			exploded = true
 			return true
@@ -83,12 +98,24 @@ func step(collision: ArenaCollision, match_time: float, dt: float) -> bool:
 				stuck = true
 				vel = Vector3.ZERO
 			else:
-				if vel.y < -2.0:
+				if vel.y < -2.4:
 					vel.y = -vel.y * bounce
+					vel.x *= 0.62 if kind != "ball" else 0.92
+					vel.z *= 0.62 if kind != "ball" else 0.92
 				else:
 					vel.y = 0.0
-				vel.x *= maxf(0.0, 1.0 - 2.6 * dt)
-				vel.z *= maxf(0.0, 1.0 - 2.6 * dt)
+				var damp := maxf(0.0, 1.0 - ground_drag * dt)
+				vel.x *= damp
+				vel.z *= damp
+				if kind != "ball" and Vector2(vel.x, vel.z).length() < 0.75:
+					vel.x = 0.0
+					vel.z = 0.0
+
+	if kind == "ball":
+		if pos.y < collision.kill_y:
+			pos = Vector3(0, 3.0, 0)
+			vel = Vector3.ZERO
+		return false
 
 	if fuse <= 0.0 or pos.y < collision.kill_y:
 		exploded = true
@@ -96,4 +123,4 @@ func step(collision: ArenaCollision, match_time: float, dt: float) -> bool:
 	return false
 
 func to_snapshot() -> Dictionary:
-	return {"i": id, "k": kind, "p": pos, "f": fuse, "o": owner_id}
+	return {"i": id, "k": kind, "p": pos, "v": vel, "f": fuse, "o": owner_id}

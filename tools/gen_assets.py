@@ -116,20 +116,20 @@ def generate_textures():
     g3 = make_grid(37, 16)
     g4 = make_grid(51, 16)
 
-    # 1. Stylized vibrant grass with subtle tufts
+    # 1. Stylized vibrant grass with rich saturated greens (not washed out!)
     def grass_fn(u, v):
         n = fbm(g1, u, v, 3, 4)
         n2 = tile_noise(g2, u, v, 12)
         t = n * 0.7 + n2 * 0.3
-        r = lerp(68, 126, t)
-        g = lerp(168, 218, t)
-        b = lerp(52, 92, t)
-        if n2 > 0.78:
-            r += 16; g += 20; b += 6
+        r = lerp(42, 86, t)
+        g = lerp(128, 178, t)
+        b = lerp(34, 62, t)
+        if n2 > 0.80:
+            r += 10; g += 14; b += 4
         return r, g, b, 255
     gen_texture("tex_grass.png", s, grass_fn)
 
-    # 2. Stylized cobblestone plaza
+    # 2. Warm earthy cobblestone plaza (readable contrast under sunlight)
     def cobble_fn(u, v):
         rows = 4
         cols = 4
@@ -143,27 +143,27 @@ def generate_textures():
         edge = min(dx, dy)
         n = fbm(g2, u, v, 2, 4)
         stone_seed = ((int(rx) * 17 + row * 31) % 7) / 7.0
-        if edge < 0.08:
-            return 102 + n * 18, 98 + n * 18, 86 + n * 16, 255
-        bevel = min(1.0, (edge - 0.08) / 0.14)
-        shade = lerp(0.84, 1.06, bevel) * lerp(0.9, 1.08, stone_seed)
-        r = (182 + n * 28) * shade
-        g = (176 + n * 26) * shade
-        b = (158 + n * 22) * shade
+        if edge < 0.085:
+            return 72 + n * 14, 68 + n * 14, 58 + n * 12, 255
+        bevel = min(1.0, (edge - 0.085) / 0.14)
+        shade = lerp(0.80, 1.04, bevel) * lerp(0.86, 1.05, stone_seed)
+        r = (146 + n * 24) * shade
+        g = (138 + n * 22) * shade
+        b = (118 + n * 18) * shade
         return r, g, b, 255
     gen_texture("tex_cobble.png", s, cobble_fn)
 
-    # 3. Turquoise stylized cartoon water with bright caustic swirls
+    # 3. Deep lush turquoise ocean water with crisp subtle ripples (no blinding white blobs)
     def water_fn(u, v):
-        w1 = math.sin((u * 2.0 + math.sin(v * math.tau) * 0.18) * math.tau)
-        w2 = math.cos((v * 2.0 + math.cos(u * math.tau) * 0.18) * math.tau)
+        w1 = math.sin((u * 2.0 + math.sin(v * math.tau) * 0.16) * math.tau)
+        w2 = math.cos((v * 2.0 + math.cos(u * math.tau) * 0.16) * math.tau)
         n = fbm(g3, u, v, 3, 4)
         foam = max(0.0, (w1 * w2) * 0.5 + 0.5)
-        crest = 1.0 if (foam * 0.6 + n * 0.4) > 0.72 else 0.0
-        r = lerp(42, 118, n) + crest * 115
-        g = lerp(164, 218, n) + crest * 35
-        b = lerp(224, 250, n) + crest * 10
-        return r, g, b, 235
+        crest = 1.0 if (foam * 0.55 + n * 0.45) > 0.80 else 0.0
+        r = lerp(16, 48, n) + crest * 65
+        g = lerp(108, 158, n) + crest * 42
+        b = lerp(164, 208, n) + crest * 22
+        return r, g, b, 255
     gen_texture("tex_water.png", s, water_fn)
 
     # 4. Chunky volcanic basalt stone
@@ -178,11 +178,11 @@ def generate_textures():
         edge = min(fx, 1.0 - fx, fy, 1.0 - fy)
         n = fbm(g4, u, v, 3, 4)
         if edge < 0.06:
-            return 48 + n * 16, 46 + n * 16, 56 + n * 20, 255
+            return 34 + n * 12, 32 + n * 12, 42 + n * 14, 255
         bevel = min(1.0, (edge - 0.06) / 0.16)
-        r = lerp(74, 126, n) * lerp(0.75, 1.12, bevel)
-        g = lerp(72, 118, n) * lerp(0.75, 1.12, bevel)
-        b = lerp(88, 142, n) * lerp(0.78, 1.14, bevel)
+        r = lerp(58, 98, n) * lerp(0.75, 1.08, bevel)
+        g = lerp(56, 92, n) * lerp(0.75, 1.08, bevel)
+        b = lerp(68, 112, n) * lerp(0.78, 1.10, bevel)
         return r, g, b, 255
     gen_texture("tex_basalt.png", s, basalt_fn)
 
@@ -192,24 +192,24 @@ def generate_textures():
         t = swirl * 0.5 + 0.5
         if t > 0.72:
             k = (t - 0.72) / 0.28
-            return 255, lerp(210, 252, k), lerp(45, 150, k), 255
+            return 255, lerp(196, 238, k), lerp(36, 110, k), 255
         elif t > 0.35:
             k = (t - 0.35) / 0.37
-            return lerp(225, 255, k), lerp(68, 200, k), lerp(14, 40, k), 255
+            return lerp(212, 248, k), lerp(60, 180, k), lerp(10, 32, k), 255
         else:
             k = t / 0.35
-            return lerp(110, 215, k), lerp(20, 62, k), lerp(12, 18, k), 255
+            return lerp(92, 192, k), lerp(16, 52, k), lerp(10, 16, k), 255
     gen_texture("tex_lava.png", s, lava_fn)
 
-    # 6. Warm wood planks
+    # 6. Rich warm wood planks
     def wood_fn(u, v):
         plank = int(v * 6)
         fy = (v * 6) - plank
         grain = math.sin(u * math.tau * 2.0 + fbm(g2, u, v, 2, 4) * 6.0) * 0.5 + 0.5
         if fy < 0.08 or fy > 0.92:
-            return 84, 52, 28, 255
-        tint = 0.88 + ((plank * 19) % 5) * 0.05
-        return (148 + grain * 42) * tint, (96 + grain * 32) * tint, (52 + grain * 18) * tint, 255
+            return 58, 34, 18, 255
+        tint = 0.85 + ((plank * 19) % 5) * 0.05
+        return (124 + grain * 34) * tint, (76 + grain * 24) * tint, (38 + grain * 14) * tint, 255
     gen_texture("tex_wood.png", s, wood_fn)
 
     # 7. Cloud Kingdom glowing rune stone
@@ -218,14 +218,13 @@ def generate_textures():
         cy = v - 0.5
         rad = math.sqrt(cx * cx + cy * cy)
         n = fbm(g3, u, v, 3, 4)
-        base_r = lerp(52, 84, n)
-        base_g = lerp(42, 68, n)
-        base_b = lerp(58, 92, n)
+        base_r = lerp(42, 68, n)
+        base_g = lerp(34, 54, n)
+        base_b = lerp(52, 78, n)
         ring = abs(rad - 0.36) < 0.032 or abs(rad - 0.22) < 0.02
         spoke = (abs(cx) < 0.022 or abs(cy) < 0.022) and rad < 0.36
-        glow = ring or spoke
-        if glow:
-            return 88, 238, 255, 255
+        if ring or spoke:
+            return 64, 212, 238, 255
         return base_r, base_g, base_b, 255
     gen_texture("tex_rune_stone.png", s, rune_fn)
 
@@ -236,23 +235,97 @@ def generate_textures():
         d = math.sqrt(cx * cx + cy * cy)
         ring = int(d * 10.0) % 2
         if ring == 0:
-            return 255, 206, 48, 255
-        return 255, 92, 168, 255
+            return 236, 174, 24, 255
+        return 222, 56, 128, 255
     gen_texture("tex_jumppad.png", s, pad_fn)
 
-    # 9. Moving platform chevron stripes
+    # 9. Moving platform chevron stripes (crisp blue & slate)
     def moving_fn(u, v):
         s_val = (u * 4.0 + v * 2.0) % 1.0
         if s_val < 0.45:
-            return 44, 198, 245, 255
-        return 236, 248, 255, 255
+            return 28, 132, 198, 255
+        return 52, 66, 98, 255
     gen_texture("tex_moving.png", s, moving_fn)
 
     # 10. Dirt / cliff underside
     def cliff_fn(u, v):
         strata = math.sin(v * math.tau * 3.0 + fbm(g4, u, v, 2, 4) * 2.0) * 0.5 + 0.5
-        return lerp(118, 168, strata), lerp(82, 122, strata), lerp(56, 84, strata), 255
+        return lerp(92, 134, strata), lerp(62, 92, strata), lerp(40, 62, strata), 255
     gen_texture("tex_cliff.png", s, cliff_fn)
+
+    # 11. Frozen Fortress crisp icy tile
+    def ice_fn(u, v):
+        n = fbm(g1, u, v, 3, 4)
+        fx = (u * 4.0) % 1.0
+        fy = (v * 4.0) % 1.0
+        edge = min(fx, 1.0 - fx, fy, 1.0 - fy)
+        crack = 0.0 if edge > 0.045 else 1.0
+        r = lerp(110, 162, n) - crack * 28
+        g = lerp(172, 214, n) - crack * 24
+        b = lerp(218, 244, n) - crack * 10
+        return r, g, b, 255
+    gen_texture("tex_ice.png", s, ice_fn)
+
+    # 12. Desert Temple warm sandstone blocks
+    def sand_fn(u, v):
+        ry = v * 4.0
+        row = int(ry)
+        fx = (u * 3.0 + (0.5 if row % 2 else 0.0)) % 1.0
+        fy = ry - row
+        edge = min(fx, 1.0 - fx, fy, 1.0 - fy)
+        n = fbm(g2, u, v, 2, 4)
+        if edge < 0.055:
+            return 126, 86, 48, 255
+        return lerp(176, 214, n), lerp(132, 168, n), lerp(76, 108, n), 255
+    gen_texture("tex_sand.png", s, sand_fn)
+
+    # 13. Neon City sleek dark cyberpunk deck with cyan grid
+    def neon_fn(u, v):
+        fx = (u * 4.0) % 1.0
+        fy = (v * 4.0) % 1.0
+        grid = fx < 0.07 or fy < 0.07
+        if grid:
+            return 42, 218, 255, 255
+        n = fbm(g3, u, v, 2, 4)
+        return lerp(26, 42, n), lerp(28, 46, n), lerp(48, 72, n), 255
+    gen_texture("tex_neon.png", s, neon_fn)
+
+    # 14. Space Station riveted metallic panel
+    def space_fn(u, v):
+        fx = (u * 2.0) % 1.0
+        fy = (v * 2.0) % 1.0
+        edge = min(fx, 1.0 - fx, fy, 1.0 - fy)
+        n = fbm(g4, u, v, 2, 4)
+        if edge < 0.05:
+            return 44, 54, 72, 255
+        stripe = abs(u - v) < 0.05 or abs((u + v) - 1.0) < 0.05
+        if stripe and edge > 0.2:
+            return 222, 152, 34, 255
+        return lerp(96, 128, n), lerp(108, 142, n), lerp(128, 162, n), 255
+    gen_texture("tex_space.png", s, space_fn)
+
+    # 15. Jungle Ruins mossy carved stone
+    def moss_fn(u, v):
+        n = fbm(g1, u, v, 3, 4)
+        fx = (u * 3.0) % 1.0
+        fy = (v * 3.0) % 1.0
+        if min(fx, 1.0 - fx, fy, 1.0 - fy) < 0.07:
+            return 34, 68, 32, 255
+        if n > 0.60:
+            return lerp(54, 84, n), lerp(118, 152, n), lerp(44, 68, n), 255
+        return lerp(92, 118, n), lerp(96, 122, n), lerp(82, 102, n), 255
+    gen_texture("tex_moss.png", s, moss_fn)
+
+    # 16. Toy Factory colorful painted block pattern
+    def toy_fn(u, v):
+        cx = (u * 2.0) % 1.0 - 0.5
+        cy = (v * 2.0) % 1.0 - 0.5
+        cell = (int(u * 2.0) + int(v * 2.0)) % 2
+        stud = math.sqrt(cx * cx + cy * cy) < 0.24
+        if cell == 0:
+            return (235, 86, 92, 255) if stud else (206, 56, 68, 255)
+        return (248, 198, 62, 255) if stud else (218, 162, 36, 255)
+    gen_texture("tex_toy.png", s, toy_fn)
 
 
 # ---------------------------------------------------------------------------

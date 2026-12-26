@@ -82,31 +82,42 @@ func _ready() -> void:
 	var cfg_panel := PanelContainer.new()
 	cfg_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cfg_panel.add_theme_stylebox_override("panel", UITheme.make_panel(UITheme.COL_CARD, 18, Color(1, 1, 1, 0.16), 2))
-	var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 10)
-	cv.add_child(UITheme.make_label("MAP SELECTION", 17, UITheme.COL_GOLD, 3))
+	var cfg_scroll := ScrollContainer.new()
+	cfg_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var cv := VBoxContainer.new(); cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; cv.add_theme_constant_override("separation", 8)
+	cv.add_child(UITheme.make_label("MAP SELECTION (10 MAPS)", 16, UITheme.COL_GOLD, 3))
+	var mg := GridContainer.new(); mg.columns = 2
+	mg.add_theme_constant_override("h_separation", 6); mg.add_theme_constant_override("v_separation", 6)
 	for m in MapDB.MAPS:
 		var mb := Button.new(); mb.text = m["name"].to_upper()
-		UITheme.style_button(mb, m["accent"], 12, 15)
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITheme.style_button(mb, m["accent"], 10, 12)
 		var mid_id: String = m["id"]
 		mb.pressed.connect(func(): _host_set_settings(mid_id, str(NetworkManager.current_room.get("mode_id", "lps"))))
-		cv.add_child(mb)
+		mg.add_child(mb)
 		_map_btns[mid_id] = mb
-	_map_info_lbl = UITheme.make_label("", 13, Color(0.86, 0.92, 1.0), 2)
+	cv.add_child(mg)
+	_map_info_lbl = UITheme.make_label("", 12, Color(0.86, 0.92, 1.0), 2)
 	_map_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cv.add_child(_map_info_lbl)
 
-	cv.add_child(UITheme.make_label("GAME MODE", 17, UITheme.COL_GOLD, 3))
+	cv.add_child(UITheme.make_label("GAME MODE (8 MODES)", 16, UITheme.COL_GOLD, 3))
+	var mdg := GridContainer.new(); mdg.columns = 2
+	mdg.add_theme_constant_override("h_separation", 6); mdg.add_theme_constant_override("v_separation", 6)
 	for md in ModeDB.MODES:
-		var mdb := Button.new(); mdb.text = md["name"].to_upper()
-		UITheme.style_button(mdb, md["color"], 12, 15)
+		var mdb := Button.new(); mdb.text = md["short_name"]
+		mdb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITheme.style_button(mdb, md["color"], 10, 12)
 		var md_id: String = md["id"]
 		mdb.pressed.connect(func(): _host_set_settings(str(NetworkManager.current_room.get("map_id", "sky_islands")), md_id))
-		cv.add_child(mdb)
+		mdg.add_child(mdb)
 		_mode_btns[md_id] = mdb
-	_mode_info_lbl = UITheme.make_label("", 13, Color(0.86, 0.92, 1.0), 2)
+	cv.add_child(mdg)
+	_mode_info_lbl = UITheme.make_label("", 12, Color(0.86, 0.92, 1.0), 2)
 	_mode_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cv.add_child(_mode_info_lbl)
-	cfg_panel.add_child(cv)
+	cfg_scroll.add_child(cv)
+	cfg_panel.add_child(cfg_scroll)
 	mid.add_child(cfg_panel)
 
 	# Bottom actions

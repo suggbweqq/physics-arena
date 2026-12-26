@@ -31,28 +31,27 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 	var m := MapDB.get_map(map_id)
 	var shadows_on := bool(SaveSystem.data.get("shadows_enabled", true))
 
-	# Sky, Lighting & Atmosphere
+	# Balanced GL Compatibility lighting (prevents overexposed white blowout on Android!)
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = m["sky_top"]
 	sky_mat.sky_horizon_color = m["sky_horizon"]
-	sky_mat.ground_horizon_color = m["sky_horizon"]
-	sky_mat.ground_bottom_color = m["sky_top"].darkened(0.35)
+	sky_mat.ground_horizon_color = m["sky_horizon"].darkened(0.18)
+	sky_mat.ground_bottom_color = m["sky_top"].darkened(0.45)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = m["ambient_color"]
-	env.ambient_light_energy = float(m["ambient_energy"])
-	env.fog_enabled = true
-	env.fog_light_color = m["fog_color"]
-	env.fog_density = 0.0085
+	env.ambient_light_energy = clampf(float(m["ambient_energy"]), 0.24, 0.42)
+	env.fog_enabled = false
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.72
 	world_env.environment = env
 
 	sun.light_color = m["sun_color"]
-	sun.light_energy = float(m["sun_energy"])
+	sun.light_energy = clampf(float(m["sun_energy"]), 0.62, 0.90)
 	sun.shadow_enabled = shadows_on
 	sun.rotation_degrees = Vector3(-48, 36, 0)
 
@@ -66,10 +65,8 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 		var bm := BoxMesh.new()
 		bm.size = mp["size"]
 		node.mesh = bm
-		var mat := _tex_mat("moving", Vector3(2, 1, 2), 0.35)
-		mat.emission_enabled = true
-		mat.emission = Color(0.14, 0.65, 0.95)
-		mat.emission_energy_multiplier = 0.25
+		var mtex: String = str(mp.get("tex", "moving"))
+		var mat := _tex_mat(mtex, Vector3(2, 1, 2), 0.78)
 		node.material_override = mat
 		node.position = mp["base"]
 		add_child(node)
@@ -144,11 +141,18 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 	# 6. Hazard sea / lava / cloud bed
 	_build_hazard(m)
 
-	# 7. Map-specific rich decorative scenery (trees, fences, lava boulders, clouds, stands!)
+	# 7. Map-specific rich decorative scenery for all 10 maps
 	match m["theme"]:
 		"sunny": _decorate_sky_islands()
 		"volcano": _decorate_volcano()
 		"sunset": _decorate_cloud_kingdom()
+		"ice": _decorate_ice_fortress()
+		"neon": _decorate_neon_city()
+		"pirate": _decorate_pirate_ship()
+		"desert": _decorate_desert_temple()
+		"space": _decorate_space_station()
+		"jungle": _decorate_jungle_ruins()
+		"toy": _decorate_toy_factory()
 
 	# 8. King of the Arena glowing control beacon ring (hidden unless mode == king_arena)
 	_king_ring = Node3D.new()
@@ -234,19 +238,34 @@ func _build_hazard(m: Dictionary) -> void:
 		_hazard_mat.albedo_texture = _load_tex("lava")
 		_hazard_mat.emission_enabled = true
 		_hazard_mat.emission_texture = _load_tex("lava")
-		_hazard_mat.emission_energy_multiplier = 1.25
+		_hazard_mat.emission_energy_multiplier = 0.95
 		_hazard_mat.uv1_scale = Vector3(14, 14, 1)
 		_hazard_uv_speed = Vector2(0.06, 0.04)
 	elif htype == "water":
 		_hazard_mat.albedo_texture = _load_tex("water")
-		_hazard_mat.roughness = 0.22
-		_hazard_mat.uv1_scale = Vector3(22, 22, 1)
-		_hazard_uv_speed = Vector2(0.09, 0.05)
-	else:
-		_hazard_mat.albedo_color = Color(1.0, 0.74, 0.42)
+		_hazard_mat.roughness = 0.72
+		_hazard_mat.uv1_scale = Vector3(18, 18, 1)
+		_hazard_uv_speed = Vector2(0.06, 0.03)
+	elif htype == "neon":
+		_hazard_mat.albedo_color = Color(0.06, 0.08, 0.20)
 		_hazard_mat.emission_enabled = true
-		_hazard_mat.emission = Color(0.95, 0.54, 0.26)
-		_hazard_mat.emission_energy_multiplier = 0.35
+		_hazard_mat.emission = Color(0.16, 0.10, 0.36)
+		_hazard_mat.emission_energy_multiplier = 0.45
+		_hazard_uv_speed = Vector2(0.02, 0.02)
+	elif htype == "sand":
+		_hazard_mat.albedo_texture = _load_tex("sand")
+		_hazard_mat.roughness = 0.95
+		_hazard_mat.uv1_scale = Vector3(18, 18, 1)
+		_hazard_uv_speed = Vector2(0.0, 0.0)
+	elif htype == "space":
+		_hazard_mat.albedo_color = Color(0.02, 0.03, 0.08)
+		_hazard_mat.roughness = 1.0
+		_hazard_uv_speed = Vector2(0.0, 0.0)
+	else:
+		_hazard_mat.albedo_color = Color(0.82, 0.56, 0.28)
+		_hazard_mat.emission_enabled = true
+		_hazard_mat.emission = Color(0.76, 0.42, 0.18)
+		_hazard_mat.emission_energy_multiplier = 0.22
 		_hazard_uv_speed = Vector2(0.02, 0.01)
 	plane.material_override = _hazard_mat
 	plane.position = Vector3(0, hy, 0)
@@ -260,10 +279,10 @@ func _decorate_sky_islands() -> void:
 	]
 	for tp in tree_spots:
 		_add_palm_tree(tp)
-	# Fluffy white sky clouds drifting in background
+	# Fluffy softer sky clouds drifting in background
 	for i in range(10):
 		var ang := i * TAU / 10.0
-		_add_cloud_puff(Vector3(cos(ang) * 34.0, randf_range(5.0, 13.0), sin(ang) * 34.0), Color(1, 1, 1, 0.92), randf_range(2.6, 4.4))
+		_add_cloud_puff(Vector3(cos(ang) * 34.0, randf_range(5.0, 13.0), sin(ang) * 34.0), Color(0.90, 0.93, 0.97, 0.92), randf_range(2.6, 4.4))
 	# Cute wooden corner posts around center dais
 	for i in range(6):
 		var a := i * TAU / 6.0 + 0.3
@@ -352,13 +371,98 @@ func _add_cloud_puff(pos: Vector3, col: Color, s: float) -> void:
 	add_child(cloud)
 	_ambient_props.append(cloud)
 
+func _decorate_ice_fortress() -> void:
+	for i in range(8):
+		var a := i * TAU / 8.0
+		var spire := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.2; cm.bottom_radius = 1.8; cm.height = randf_range(7.0, 14.0); cm.radial_segments = 6
+		spire.mesh = cm
+		spire.material_override = _tex_mat("ice", Vector3(1, 2, 1), 0.78)
+		spire.position = Vector3(cos(a) * 26.0, 2.0, sin(a) * 26.0)
+		add_child(spire)
+
+func _decorate_neon_city() -> void:
+	for i in range(10):
+		var a := i * TAU / 10.0
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(randf_range(4.0, 6.5), randf_range(16.0, 32.0), randf_range(4.0, 6.5))
+		b.mesh = bm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.08, 0.09, 0.20)
+		mat.emission_enabled = true
+		mat.emission = Color(0.22, 0.72, 1.0) if i % 2 == 0 else Color(1.0, 0.24, 0.72)
+		mat.emission_energy_multiplier = 0.28
+		b.material_override = mat
+		b.position = Vector3(cos(a) * 29.0, 2.0, sin(a) * 29.0)
+		add_child(b)
+
+func _decorate_pirate_ship() -> void:
+	var mast := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.35; cm.bottom_radius = 0.48; cm.height = 11.0
+	mast.mesh = cm
+	mast.material_override = _tex_mat("wood", Vector3(1, 3, 1), 0.88)
+	mast.position = Vector3(0, 5.5, 0)
+	add_child(mast)
+	var sail := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.25, 5.2, 7.6)
+	sail.mesh = bm
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.92, 0.86, 0.72)
+	smat.roughness = 0.92
+	sail.material_override = smat
+	sail.position = Vector3(0.5, 7.8, 0)
+	add_child(sail)
+
+func _decorate_desert_temple() -> void:
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var pil := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(1.8, 6.2, 1.8)
+			pil.mesh = bm
+			pil.material_override = _tex_mat("sand", Vector3(1, 3, 1), 0.92)
+			pil.position = Vector3(sx * 11.2, 3.1, sz * 11.2)
+			add_child(pil)
+
+func _decorate_space_station() -> void:
+	for i in range(6):
+		var a := i * TAU / 6.0
+		var ring := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(3.2, 0.8, 8.5)
+		ring.mesh = bm
+		ring.material_override = _tex_mat("space", Vector3(1, 2, 1), 0.75)
+		ring.position = Vector3(cos(a) * 24.0, sin(a) * 3.0, sin(a) * 24.0)
+		ring.rotation.y = -a
+		add_child(ring)
+		_ambient_props.append(ring)
+
+func _decorate_jungle_ruins() -> void:
+	for tp in [Vector3(12.2, 0, 8.2), Vector3(-12.2, 0, 8.2), Vector3(12.2, 0, -8.2), Vector3(-12.2, 0, -8.2)]:
+		_add_palm_tree(tp)
+
+func _decorate_toy_factory() -> void:
+	for i in range(6):
+		var a := i * TAU / 6.0
+		var blk := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(4.2, randf_range(6.0, 12.0), 4.2)
+		blk.mesh = bm
+		blk.material_override = _tex_mat("toy", Vector3(1, 2, 1), 0.82)
+		blk.position = Vector3(cos(a) * 26.0, 2.0, sin(a) * 26.0)
+		add_child(blk)
+
 func _tex_mat(key: String, uv_scale: Vector3, rough: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	var tex := _load_tex(key)
 	if tex:
 		mat.albedo_texture = tex
 	mat.uv1_scale = uv_scale
-	mat.roughness = rough
+	mat.roughness = maxf(0.76, rough)
 	return mat
 
 func set_king_zone(active: bool, pos: Vector3) -> void:

@@ -165,9 +165,12 @@ func set_status_overlay(show_it: bool, msg := "") -> void:
 		_status_lbl.text = msg
 
 func update_scores(players: Array, time_left: float) -> void:
-	var mins := int(maxf(0.0, time_left)) / 60
-	var secs := int(maxf(0.0, time_left)) % 60
-	_timer_lbl.text = "%d:%02d" % [mins, secs]
+	if time_left < 0.0:
+		_timer_lbl.text = "FREE"
+	else:
+		var mins := int(maxf(0.0, time_left)) / 60
+		var secs := int(maxf(0.0, time_left)) % 60
+		_timer_lbl.text = "%d:%02d" % [mins, secs]
 
 	# Rebuild compact colored pill badges if player count changed
 	if _score_cards.size() != players.size():

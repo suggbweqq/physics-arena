@@ -94,13 +94,13 @@ func _build_ui() -> void:
 	_name_input.max_length = 16
 	v.add_child(_name_input)
 
-	v.add_child(UITheme.make_label("CHOOSE CHARACTER:", 14, Color(0.82, 0.9, 1.0), 2))
-	var cg := GridContainer.new(); cg.columns = 3
-	cg.add_theme_constant_override("h_separation", 8); cg.add_theme_constant_override("v_separation", 8)
+	v.add_child(UITheme.make_label("CHOOSE CHARACTER (12 HEROES):", 14, Color(0.82, 0.9, 1.0), 2))
+	var cg := GridContainer.new(); cg.columns = 4
+	cg.add_theme_constant_override("h_separation", 6); cg.add_theme_constant_override("v_separation", 6)
 	for c in CharacterDB.CHARACTERS:
 		var cb := Button.new(); cb.text = c["name"]
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(cb, c["body_color"], 12, 15)
+		UITheme.style_button(cb, c["body_color"], 10, 13)
 		var cid: String = c["id"]
 		cb.pressed.connect(func(): _cur_char = cid; _refresh_preview())
 		cg.add_child(cb)

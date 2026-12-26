@@ -1,7 +1,7 @@
 extends Node
 ## PHYSICS ARENA — Global Configuration & Physics Constants
 
-const GAME_VERSION := "1.0.0"
+const GAME_VERSION := "2.0.0"
 const MAX_ROOM_PLAYERS := 10
 const MIN_ROOM_PLAYERS := 2
 const DEFAULT_PORT := 9090
@@ -31,9 +31,9 @@ const MAX_STEP_UP := 0.65
 const PUNCH_RANGE := 2.35
 const PUNCH_COOLDOWN := 0.55
 const PUNCH_IMPULSE := 14.5
-const THROW_COOLDOWN := 1.15
-const THROW_SPEED := 17.5
-const THROW_UP_SPEED := 7.2
+const THROW_COOLDOWN := 1.05
+const THROW_SPEED := 9.2
+const THROW_UP_SPEED := 5.6
 const RAGDOLL_KNOCK_THRESHOLD := 11.5
 const MAX_THROWABLES_PER_ROOM := 18
 

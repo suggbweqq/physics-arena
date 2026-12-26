@@ -142,7 +142,7 @@ func _physics_process(dt: float) -> void:
 			if ev["threw"]:
 				var fwd := Vector3(sin(me.yaw), 0.0, cos(me.yaw))
 				var it := ThrowableItem.new()
-				it.setup(_sandbox_item_id, ["bomb", "bounce", "sticky", "freeze"][_sandbox_item_id % 4], 1, me.pos + fwd * 0.9 + Vector3(0, 1.15, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0))
+				it.setup(_sandbox_item_id, ["bomb", "bounce", "sticky", "freeze"][_sandbox_item_id % 4], 1, me.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(me.vel.x, 0.0, me.vel.z) * 0.14)
 				_sandbox_item_id += 1
 				_sandbox_items.append(it)
 			if ev["ability"] == "engineer":
@@ -238,7 +238,8 @@ func _process(dt: float) -> void:
 		_camera.focus_mode = "follow"
 		_camera.update_camera(focus, dt, center)
 
-	_hud.update_scores(_players.values(), _time_left)
+	var t_val := _time_left if not NetworkManager.is_offline_sandbox else -1.0
+	_hud.update_scores(_players.values(), t_val)
 
 func _on_snapshot(snap: Dictionary) -> void:
 	_match_time = float(snap["mt"])
@@ -265,7 +266,11 @@ func _sync_item_meshes(items_list: Array) -> void:
 			_item_meshes[iid] = n
 		var node: Node3D = _item_meshes[iid]
 		node.global_position = it["p"]
-		node.rotation.y += 0.08
+		var iv: Vector3 = it.get("v", Vector3.ZERO)
+		if Vector2(iv.x, iv.z).length() > 0.6:
+			node.rotation.y += 0.04
+			if str(it["k"]) == "ball":
+				node.rotation.x += 0.06
 	for iid in _item_meshes.keys().duplicate():
 		if not seen.has(iid):
 			_item_meshes[iid].queue_free()
@@ -296,12 +301,29 @@ func _create_item_mesh(kind: String) -> Node3D:
 			m.mesh = cm
 			mat.albedo_color = Color(0.28, 0.92, 0.62)
 			mat.emission_enabled = true; mat.emission = Color(0.22, 0.84, 0.56)
+		"ball":
+			var sp := SphereMesh.new(); sp.radius = 1.25; sp.height = 2.5
+			m.mesh = sp
+			mat.albedo_color = Color(0.95, 0.96, 1.0)
+			mat.roughness = 0.55
 		_:
 			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
 			m.mesh = sp
 			mat.albedo_color = Color(0.14, 0.14, 0.20)
 			mat.emission_enabled = true; mat.emission = Color(1.0, 0.38, 0.10)
 			mat.emission_energy_multiplier = 0.65
+			# Subtle ground blast ring indicator so throw distance is super clear
+			var ring := MeshInstance3D.new()
+			var rt := TorusMesh.new(); rt.inner_radius = 0.56; rt.outer_radius = 0.66
+			ring.mesh = rt
+			var rmat := StandardMaterial3D.new()
+			rmat.albedo_color = Color(1.0, 0.42, 0.14, 0.55)
+			rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ring.material_override = rmat
+			ring.scale = Vector3(1, 0.25, 1)
+			ring.position = Vector3(0, -0.34, 0)
+			n.add_child(ring)
 	m.material_override = mat
 	n.add_child(m)
 	return n
@@ -339,6 +361,8 @@ func _on_match_event(ev: Dictionary) -> void:
 			_king_pos = ev["p"]
 			_map_builder.set_king_zone(true, _king_pos)
 			_hud.show_toast("CROWN ZONE MOVED!", 1.5)
+		"toast":
+			_hud.show_toast(str(ev.get("msg", "")), 2.0)
 		"sfx":
 			AudioManager.play_sfx(str(ev["k"]), 0.08, 0.7)
 

@@ -37,6 +37,9 @@ class RoomState:
 	var king_zone_timer: float = 18.0
 	var king_zone_pos: Vector3 = Vector3.ZERO
 	var king_score_acc: float = 0.0
+	var party_phase_timer: float = 20.0
+	var party_event_idx: int = 0
+	var team_scores: Array = [0, 0]
 	var last_countdown_int: int = 4
 
 func _ready() -> void:
@@ -369,8 +372,16 @@ func _begin_match(r: RoomState) -> void:
 	r.bomb_rain_timer = 1.4
 	r.king_zone_idx = 0
 	r.king_zone_timer = 18.0
+	r.party_phase_timer = 20.0
+	r.party_event_idx = 0
+	r.team_scores = [0, 0]
 	var kpts: Array = r.collision.map_data.get("king_points", [Vector3.ZERO])
 	r.king_zone_pos = kpts[0]
+	if bool(mode.get("soccer_ball", false)):
+		var ball := ThrowableItem.new()
+		ball.setup(_next_item_id, "ball", 0, Vector3(0, 3.0, 0), Vector3.ZERO)
+		_next_item_id += 1
+		r.items.append(ball)
 
 	for pid in r.members.keys():
 		var m: Dictionary = r.members[pid]
@@ -481,20 +492,34 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 					b.vel += n * imp
 
 	# 3. Mode-specific logic
-	if bool(mode["bomb_rain"]):
+	if bool(mode.get("party_events", false)):
+		r.party_phase_timer -= dt
+		if r.party_phase_timer <= 0.0:
+			r.party_phase_timer = 20.0
+			r.party_event_idx = (r.party_event_idx + 1) % 3
+			var labels := ["BOMB RAIN!", "CROWN RUSH!", "TURBO CHAOS!"]
+			_broadcast_event(r, {"t": "toast", "msg": labels[r.party_event_idx]})
+
+	if bool(mode["bomb_rain"]) or (bool(mode.get("party_events", false)) and r.party_event_idx == 0):
 		r.bomb_rain_timer -= dt
+		var min_gap := 0.95
+		var max_gap := 1.85
+		if bool(mode.get("survival_wave", false)):
+			var wave := minf(0.6, r.match_time * 0.008)
+			min_gap = maxf(0.35, 1.0 - wave)
+			max_gap = maxf(0.75, 1.8 - wave)
 		if r.bomb_rain_timer <= 0.0 and r.items.size() < GameConfig.MAX_THROWABLES_PER_ROOM:
-			r.bomb_rain_timer = _rng.randf_range(0.95, 1.85)
+			r.bomb_rain_timer = _rng.randf_range(min_gap, max_gap)
 			var it := ThrowableItem.new()
 			var kinds := ["bomb", "bounce", "sticky", "freeze"]
-			it.setup(_next_item_id, kinds[_rng.randi() % kinds.size()], 0, Vector3(_rng.randf_range(-9.5, 9.5), 11.5, _rng.randf_range(-9.5, 9.5)), Vector3(_rng.randf_range(-2, 2), -2, _rng.randf_range(-2, 2)))
+			it.setup(_next_item_id, kinds[_rng.randi() % kinds.size()], 0, Vector3(_rng.randf_range(-9.5, 9.5), 11.5, _rng.randf_range(-9.5, 9.5)), Vector3(_rng.randf_range(-1.2, 1.2), -2, _rng.randf_range(-1.2, 1.2)))
 			_next_item_id += 1
 			r.items.append(it)
 
 	if bool(mode["king_zone"]):
 		r.king_zone_timer -= dt
 		if r.king_zone_timer <= 0.0:
-			r.king_zone_timer = 18.0
+			r.king_zone_timer = 10.0 if bool(mode.get("race_checkpoints", false)) else 18.0
 			var kpts: Array = r.collision.map_data.get("king_points", [Vector3.ZERO])
 			r.king_zone_idx = (r.king_zone_idx + 1) % kpts.size()
 			r.king_zone_pos = kpts[r.king_zone_idx]
@@ -502,12 +527,43 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 		r.king_score_acc += dt
 		if r.king_score_acc >= 0.45:
 			r.king_score_acc = 0.0
-			for p in p_list:
+			for raw_pk in p_list:
+				var p: PlayerPhysics = raw_pk
 				if p.alive and p.pos.distance_to(r.king_zone_pos) <= 3.15:
-					p.score += 3
-					if p.score >= int(mode["target_score"]):
+					var pts := 6 if bool(mode.get("race_checkpoints", false)) else 3
+					p.score += pts
+					if int(mode["target_score"]) > 0 and p.score >= int(mode["target_score"]):
 						_finish_match(r)
 						return
+
+	if bool(mode.get("soccer_ball", false)):
+		for raw_it in r.items:
+			var b: ThrowableItem = raw_it
+			if b.kind != "ball": continue
+			for raw_ps in p_list:
+				var p: PlayerPhysics = raw_ps
+				if not p.alive: continue
+				var diff: Vector3 = b.pos - p.pos
+				if diff.length() < 1.95:
+					var dir := Vector3(diff.x, 0.25, diff.z).normalized()
+					b.vel = dir * 13.5 + Vector3(0, 4.2, 0)
+					_broadcast_event(r, {"t": "sfx", "k": "bounce", "id": p.peer_id})
+			if b.pos.x > 10.5 and absf(b.pos.z) < 4.5:
+				r.team_scores[0] = int(r.team_scores[0]) + 1
+				for raw_pt in p_list:
+					if raw_pt.slot % 2 == 0: raw_pt.score += 1
+				_broadcast_event(r, {"t": "toast", "msg": "GOAL! CYAN SCORES!"})
+				b.pos = Vector3(0, 3.2, 0); b.vel = Vector3.ZERO
+				if int(r.team_scores[0]) >= int(mode["target_score"]):
+					_finish_match(r); return
+			elif b.pos.x < -10.5 and absf(b.pos.z) < 4.5:
+				r.team_scores[1] = int(r.team_scores[1]) + 1
+				for raw_pt in p_list:
+					if raw_pt.slot % 2 == 1: raw_pt.score += 1
+				_broadcast_event(r, {"t": "toast", "msg": "GOAL! CORAL SCORES!"})
+				b.pos = Vector3(0, 3.2, 0); b.vel = Vector3.ZERO
+				if int(r.team_scores[1]) >= int(mode["target_score"]):
+					_finish_match(r); return
 
 	# 4. Step throwables & gadgets
 	var i := r.items.size() - 1
@@ -528,7 +584,7 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 		i -= 1
 
 	# 5. Win condition check
-	if r.mode_id == "lps":
+	if r.mode_id == "lps" or r.mode_id == "survival":
 		var alive_count := 0
 		for p in p_list:
 			if p.alive:
@@ -540,10 +596,14 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 		_finish_match(r)
 
 func _resolve_punch(r: RoomState, attacker: PlayerPhysics) -> void:
+	var mode := ModeDB.get_mode(r.mode_id)
+	var teams_on := bool(mode.get("teams", false))
 	var fwd := Vector3(sin(attacker.yaw), 0.0, cos(attacker.yaw))
 	var hit_any := false
-	for other in r.players.values():
+	for raw_other in r.players.values():
+		var other: PlayerPhysics = raw_other
 		if other.peer_id == attacker.peer_id or not other.alive: continue
+		if teams_on and (other.slot % 2) == (attacker.slot % 2): continue
 		var diff: Vector3 = other.pos - attacker.pos
 		if diff.length() <= GameConfig.PUNCH_RANGE and diff.normalized().dot(fwd) > 0.12:
 			var imp := fwd * GameConfig.PUNCH_IMPULSE + Vector3(0, 6.2, 0)
@@ -565,7 +625,7 @@ func _spawn_throwable(r: RoomState, p: PlayerPhysics, kind: String) -> void:
 		return
 	var fwd := Vector3(sin(p.yaw), 0.0, cos(p.yaw))
 	var it := ThrowableItem.new()
-	it.setup(_next_item_id, kind, p.peer_id, p.pos + fwd * 0.9 + Vector3(0, 1.15, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + p.vel * 0.25)
+	it.setup(_next_item_id, kind, p.peer_id, p.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(p.vel.x, 0.0, p.vel.z) * 0.14)
 	_next_item_id += 1
 	r.items.append(it)
 	_broadcast_event(r, {"t": "sfx", "k": "throw", "id": p.peer_id})

@@ -87,7 +87,15 @@ func _ready() -> void:
 	var j_ev := jp.step(col, 0.1, dt)
 	_check(bool(j_ev["hit_pad"]) and jp.vel.y > 14.0, "Jump pad launches player upward")
 
-	# 9. Throwable bomb, bounce, sticky, freeze
+	# 9. Throwable bomb, bounce, sticky, freeze + crisp throw distance & low-roll check
+	var thrown := ThrowableItem.new()
+	thrown.setup(99, "bomb", 1, Vector3(0, 1.8, 0), Vector3(GameConfig.THROW_SPEED, GameConfig.THROW_UP_SPEED, 0))
+	for i in range(130):
+		if thrown.step(col, i * dt, dt):
+			break
+	_check(thrown.pos.x > 2.5 and thrown.pos.x < 8.5, "Bomb throw distance stays tight inside arena (x=%.2fm)" % thrown.pos.x)
+	_check(Vector2(thrown.vel.x, thrown.vel.z).length() < 1.2, "Bomb stops rolling quickly after landing (v=%.2f)" % Vector2(thrown.vel.x, thrown.vel.z).length())
+
 	for k in ["bomb", "bounce", "sticky", "freeze"]:
 		var it := ThrowableItem.new()
 		it.setup(1, k, 1, Vector3(0, 3.0, 0), Vector3(1, 0, 0))
@@ -98,7 +106,10 @@ func _ready() -> void:
 				break
 		_check(popped, "Throwable '%s' simulates and detonates properly" % k)
 
-	# 10. All 3 maps load, have 10 spawns, and ring-out triggers KO
+	# 10. All 10 maps, 12 characters, and 8 game modes verified
+	_check(MapDB.MAPS.size() >= 10, "All 10 original maps present (%d)" % MapDB.MAPS.size())
+	_check(CharacterDB.CHARACTERS.size() >= 12, "All 12 original characters present (%d)" % CharacterDB.CHARACTERS.size())
+	_check(ModeDB.MODES.size() >= 8, "All 8 online game modes present (%d)" % ModeDB.MODES.size())
 	for m in MapDB.MAPS:
 		var mc := ArenaCollision.new()
 		mc.setup(m["id"])

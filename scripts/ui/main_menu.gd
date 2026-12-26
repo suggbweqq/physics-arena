@@ -128,6 +128,13 @@ func _build_ui() -> void:
 	btn_practice.pressed.connect(_on_practice)
 	dock.add_child(btn_practice)
 
+	var btn_maps := Button.new()
+	btn_maps.text = "MAPS (10)"
+	btn_maps.custom_minimum_size = Vector2(132, 48)
+	UITheme.style_button(btn_maps, UITheme.COL_GREEN, 14, 17)
+	btn_maps.pressed.connect(func(): _create_dialog.visible = true)
+	dock.add_child(btn_maps)
+
 	var btn_chars := Button.new()
 	btn_chars.text = "CHARACTERS"
 	btn_chars.custom_minimum_size = Vector2(158, 48)
@@ -182,28 +189,30 @@ func _build_create_dialog(root: Control) -> void:
 	_create_dialog = PanelContainer.new()
 	_create_dialog.add_theme_stylebox_override("panel", UITheme.make_panel(UITheme.COL_NAVY, 22, UITheme.COL_GREEN, 3))
 	_create_dialog.set_anchors_preset(Control.PRESET_CENTER)
-	_create_dialog.offset_left = -250; _create_dialog.offset_right = 250
-	_create_dialog.offset_top = -175; _create_dialog.offset_bottom = 175
+	_create_dialog.offset_left = -320; _create_dialog.offset_right = 320
+	_create_dialog.offset_top = -230; _create_dialog.offset_bottom = 230
 	_create_dialog.visible = false
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	v.add_child(UITheme.make_label("CREATE ONLINE ROOM", 24, UITheme.COL_GOLD, 4))
+	v.add_theme_constant_override("separation", 8)
+	v.add_child(UITheme.make_label("CREATE ROOM / PICK MAP & MODE", 22, UITheme.COL_GOLD, 4))
 
-	v.add_child(UITheme.make_label("Map:", 15, Color(0.85, 0.92, 1.0), 2))
-	var map_row := HBoxContainer.new(); map_row.add_theme_constant_override("separation", 6)
+	v.add_child(UITheme.make_label("Map (10 Maps):", 14, Color(0.85, 0.92, 1.0), 2))
+	var map_row := GridContainer.new(); map_row.columns = 5
+	map_row.add_theme_constant_override("h_separation", 5); map_row.add_theme_constant_override("v_separation", 5)
 	for m in MapDB.MAPS:
 		var mb := Button.new(); mb.text = m["name"].to_upper(); mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(mb, m["accent"], 10, 12)
+		UITheme.style_button(mb, m["accent"], 9, 10)
 		var mid: String = m["id"]
-		mb.pressed.connect(func(): _selected_map = mid; _status_lbl.text = "Selected map: " + m["name"])
+		mb.pressed.connect(func(): _selected_map = mid; SaveSystem.data["sandbox_map"] = mid; _status_lbl.text = "Selected map: " + m["name"])
 		map_row.add_child(mb)
 	v.add_child(map_row)
 
-	v.add_child(UITheme.make_label("Mode:", 15, Color(0.85, 0.92, 1.0), 2))
-	var mode_row := HBoxContainer.new(); mode_row.add_theme_constant_override("separation", 6)
+	v.add_child(UITheme.make_label("Mode (8 Modes):", 14, Color(0.85, 0.92, 1.0), 2))
+	var mode_row := GridContainer.new(); mode_row.columns = 4
+	mode_row.add_theme_constant_override("h_separation", 5); mode_row.add_theme_constant_override("v_separation", 5)
 	for md in ModeDB.MODES:
 		var mdb := Button.new(); mdb.text = md["short_name"]; mdb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(mdb, md["color"], 10, 12)
+		UITheme.style_button(mdb, md["color"], 9, 10)
 		var mdid: String = md["id"]
 		mode_row.add_child(mdb)
 		mdb.pressed.connect(func(): _selected_mode = mdid; _status_lbl.text = "Selected mode: " + md["name"])
