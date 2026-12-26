@@ -1,0 +1,176 @@
+PHYSICS ARENA — MULTIPLAYER IMPLEMENTATION AUDIT
+Date: 2026-12-26
+Project: /data/user/0/ai.antigem/files/home/projects/physics-arena
+Repository: https://github.com/suggbweqq/physics-arena
+Version Audited: 2.1.0 (commit 82be8c5)
+Status: Read-only audit completed. No code changed, nothing deployed.
+
+========================================================================
+1. ANSWERS TO THE 5 AUDIT QUESTIONS
+========================================================================
+
+Q1. Which multiplayer technology is already implemented?
+- Godot 4.3 high-level RPC API over WebSocketMultiplayerPeer (wss:// / ws://)
+  with a custom dedicated headless Godot 4.3 authoritative server:
+  * Client/shared RPC contract: scripts/autoload/network_manager.gd
+  * Dedicated server: scenes/server/server_main.tscn & scripts/server/server_main.gd
+- A small zero-dependency Node.js proxy (server/gateway.mjs) runs in front of
+  Godot only to serve HTTP GET /health (for free PaaS health checks and waking
+  sleeping containers) and tunnel WebSocket upgrades to Godot on 127.0.0.1:9090.
+
+Q2. Is it using Nakama, Godot ENet/UDP, WebSocket, or a custom backend?
+- WebSocket + custom headless Godot 4.3 authoritative server.
+- NO Nakama is installed or referenced anywhere in the project.
+- NO ENet/UDP is used.
+
+Q3. What exactly is currently deployed on Render?
+- NOTHING is deployed yet.
+- Live probe executed on 2026-12-26:
+    GET https://physics-arena-server.onrender.com/health
+    HTTP/2 404
+    x-render-routing: no-server
+    Not Found
+- Blueprint (server/render.yaml) and server/Dockerfile exist in the repo and
+  are ready to deploy.
+- DEFAULT_SERVER_URL in scripts/autoload/game_config.gd:41 is currently an
+  un-deployed placeholder: wss://physics-arena-server.onrender.com/ws
+
+Q4. Does the current Render service type support the required network protocol?
+- YES for the current WebSocket (wss://) architecture.
+  Render Web Services terminate TLS on port 443 and support WebSocket upgrades
+  over TCP, matching WebSocketMultiplayerPeer + server/gateway.mjs.
+- NO for ENet/UDP.
+  Render Web Services do NOT route raw UDP traffic.
+
+Q5. Is real online multiplayer working, or is it only a prototype?
+- Verified on REAL multi-process WebSocket loopback in GitHub Actions CI
+  (Run 51914752003), NOT yet verified over the real public internet.
+- Passed in CI:
+  * 2-player room create/join/move/snapshot sync (room VL8C94: HostA + GuestB)
+  * 10-player room capacity + live snapshot sync (room 9HC6DZ: 10/10 clients)
+  * server/gateway.mjs GET /health -> 200 and WebSocket 101 upgrade tunnel
+- NOT YET VERIFIED:
+  * Live deployment on Render behind Cloudflare/TLS (wss://)
+  * Two physical Android phones on DIFFERENT internet connections (Wi-Fi + 4G/5G)
+    completing a full match
+  * Automated disconnect/reconnect test
+
+========================================================================
+2. CURRENT PROBLEMS FOUND IN AUDIT
+========================================================================
+
+[1] BLOCKER — Default server URL not deployed
+    Location: scripts/autoload/game_config.gd:41
+    Detail: wss://physics-arena-server.onrender.com/ws returns HTTP 404
+            (x-render-routing: no-server). Online play will fail until a live
+            server is deployed and DEFAULT_SERVER_URL is updated to it.
+
+[2] MEDIUM — Disconnect/reconnect not yet verified in CI or on real networks
+    Location: scripts/tests/multiplayer_test.gd
+    Detail: session_token + 45s grace window code exists in network_manager.gd
+            and server_main.gd, but automated test flags (did_reconnect / sent_dc)
+            are unused.
+
+[3] MEDIUM — No server-side accounts or persistent progression database
+    Location: scripts/autoload/save_system.gd
+    Detail: XP, level, match history, and achievements are stored locally on
+            each Android device (user://physics_arena_save.json).
+
+[4] LOW — TCP head-of-line blocking risk on lossy mobile networks
+    Location: scripts/autoload/network_manager.gd (lines 262-303)
+    Detail: Because WebSocket runs over TCP, unreliable_ordered RPCs can stutter
+            more under packet loss than ENet/UDP. Acceptable for party gameplay
+            on normal Wi-Fi/4G/5G.
+
+[5] LOW — Manual server URL input still exposed in normal Settings UI
+    Location: scripts/ui/settings_menu.gd
+    Detail: Normal players should connect automatically with zero manual URL
+            entry. Keep manual URL editing hidden under an optional Developer/LAN
+            toggle.
+
+========================================================================
+3. RECOMMENDED ARCHITECTURE (₹0 BUDGET)
+========================================================================
+
+Keep the existing Godot 4.3 WebSocketMultiplayerPeer + Dedicated Headless Godot
+Server + server/gateway.mjs. Do NOT add Nakama yet.
+
+Why:
+- Rooms, room codes, Quick Match, 2-10 player lobbies, authoritative 30 Hz
+  physics, 20 Hz snapshots, bomb/ability validation, and scoring already work
+  inside the single headless Godot server.
+- Adding Nakama on a ₹0 budget requires two extra services (Nakama + Postgres),
+  exceeds Render's free 512 MB RAM container, and still requires the dedicated
+  Godot server for authoritative 3D physics.
+- Add Nakama later only if global persistent accounts, friend lists, cross-device
+  saves, or leaderboards are needed (e.g., on an Oracle Always-Free ARM VPS).
+
+Architecture Diagram:
+
+  [Android Client 1 (Wi-Fi)] ----\
+  [Android Client 2 (4G/5G)] -----+---> HTTPS /health (wake) + wss://.../ws
+  [... up to 10 Players]     ----/                    |
+                                                      v
+                       +-------------------------------------------------+
+                       | Render Free Web Service (sleeps ~15m idle)      |
+                       |                                                 |
+                       |  server/gateway.mjs  (:$PORT)                   |
+                       |    - GET /health -> 200 JSON (wake + metrics)   |
+                       |    - WS Upgrade  -> TCP tunnel to 127.0.0.1:9090|
+                       |                        |                        |
+                       |                        v                        |
+                       |  Godot 4.3 Headless Server (server_main.tscn)   |
+                       |    - Rooms (2-10 players), codes, Quick Match   |
+                       |    - 30 Hz authoritative physics & hit checks   |
+                       |    - 20 Hz snapshots + reliable events          |
+                       +-------------------------------------------------+
+
+========================================================================
+4. FREE HOSTING LIMITATIONS (₹0 BUDGET)
+========================================================================
+
+- Render Free Web Service:
+  * Cost: ₹0 (no credit card)
+  * Always-on: NO — sleeps after ~15 min idle (~30-60s cold start)
+  * Resources: 512 MB RAM, 0.1 shared CPU, 750 free hours/month
+  * Bandwidth: 100 GB/month outbound
+  * Protocols: HTTPS / WSS (TCP) only — NO raw UDP/ENet
+  * Storage: Ephemeral disk (no persistent database inside container)
+
+- Oracle Cloud Always Free (optional future upgrade):
+  * Cost: ₹0 (card verification required)
+  * Always-on: YES (when provisioned)
+  * Resources: up to 4 OCPU / 24 GB RAM ARM, 10 TB/month egress
+  * Protocols: Both WSS and ENet/UDP + Nakama/PostgreSQL
+
+- Paid VPS / Render Starter:
+  * Always-on, guaranteed CPU/RAM, no cold starts.
+
+========================================================================
+5. DEPLOYMENT STEPS & IMPLEMENTATION PLAN
+========================================================================
+
+Step 1 — Deploy existing server to Render Free Tier (no backend rewrite):
+  1. Open https://dashboard.render.com -> New + -> Blueprint
+  2. Select GitHub repo: suggbweqq/physics-arena (uses server/render.yaml)
+  3. Wait for Docker build & start
+  4. Verify GET https://<your-service>.onrender.com/health returns HTTP 200 JSON
+     with "godot": { "status": "ok", ... }
+  5. Test real wss://<your-service>.onrender.com/ws upgrade handshake
+
+Step 2 — Automatic connection in Android client:
+  1. Bake the real live wss://<your-service>.onrender.com/ws into
+     scripts/autoload/game_config.gd (DEFAULT_SERVER_URL)
+  2. Hide manual URL field behind a collapsed "Advanced / LAN Dev" toggle so
+     normal players connect automatically without entering any URL
+
+Step 3 — Close disconnect/reconnect test gap:
+  1. Add an automated real WebSocket disconnect -> reconnect-with-session_token
+     test in CI and fix any edge case found
+
+Step 4 — Rebuild signed ARM64 APK (v2.2.0) & real 2-device internet test:
+  1. Install APK on 2 physical Android phones on separate networks
+     (e.g., Wi-Fi + 4G/5G mobile data)
+  2. Complete a full match end-to-end (movement, bombs, KOs, scores, rematch)
+  3. Test backgrounding/resuming the app mid-match
+  4. Only mark real online multiplayer complete after that test succeeds
