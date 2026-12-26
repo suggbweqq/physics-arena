@@ -282,7 +282,6 @@ func _process(dt: float) -> void:
 			alive_sum += p.pos
 			alive_cnt += 1
 
-	var my_id := NetworkManager.get_my_peer_id()
 	var focus := Vector3.ZERO
 	if _players.has(my_id):
 		var me: PlayerPhysics = _players[my_id]
