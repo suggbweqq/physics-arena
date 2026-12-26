@@ -18,8 +18,14 @@ var _mode_id: String = "bomb_chaos"
 var _players: Dictionary = {}      # peer_id -> PlayerPhysics
 var _models: Dictionary = {}       # peer_id -> CharacterModel
 var _item_meshes: Dictionary = {}  # item_id -> Node3D
+var _item_pool: Dictionary = {}    # kind -> Array[Node3D]
+var _item_shared_res: Dictionary = {} # pre-warmed meshes & materials (zero hitch on throw!)
 var _sandbox_items: Array = []     # Array[ThrowableItem] (offline practice only)
 var _sandbox_item_id: int = 1
+var _pred_items: Array = []        # Local predicted bombs [{ item: ThrowableItem, age: float }] (online 0ms feedback!)
+var _next_pred_id: int = -1
+var _known_srv_item_ids: Dictionary = {} # tracks server IDs already matched to a predicted bomb
+var last_throw_stats: Dictionary = {}    # 5-stage microsecond timestamps for throw latency diagnostics
 var _sandbox_bomb_rain: bool = false
 var _sandbox_rain_timer: float = 2.0
 var _sandbox_king_timer: float = 14.0
@@ -36,6 +42,7 @@ var _recorded_result: bool = false
 
 func _ready() -> void:
 	_setup_scene_nodes()
+	_init_item_pool()
 	_collision = ArenaCollision.new()
 
 	if NetworkManager.is_offline_sandbox:
@@ -164,11 +171,25 @@ func _physics_process(dt: float) -> void:
 			var ev := me.step(_collision, _match_time, dt)
 			_play_local_step_fx(me, ev)
 			if ev["threw"]:
+				var t_proc: int = Time.get_ticks_usec()
 				var fwd := Vector3(sin(me.yaw), 0.0, cos(me.yaw))
 				var it := ThrowableItem.new()
-				it.setup(_sandbox_item_id, ["bomb", "bounce", "sticky", "freeze"][_sandbox_item_id % 4], 1, me.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(me.vel.x, 0.0, me.vel.z) * 0.14)
+				var s_kind: String = ["bomb", "bounce", "sticky", "freeze"][_sandbox_item_id % 4]
+				it.setup(_sandbox_item_id, s_kind, 1, me.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(me.vel.x, 0.0, me.vel.z) * 0.14)
 				_sandbox_item_id += 1
 				_sandbox_items.append(it)
+				var t_inst: int = Time.get_ticks_usec()
+				_update_single_item_mesh(it.id, it.kind, it.pos, it.vel)
+				var t_vis: int = Time.get_ticks_usec()
+				last_throw_stats = {
+					"mode": "offline",
+					"tap_usec": _touch.last_throw_tap_usec,
+					"proc_usec": t_proc,
+					"req_usec": t_proc,
+					"inst_usec": t_inst,
+					"vis_usec": t_vis,
+					"srv_ack_usec": t_vis,
+				}
 			if ev["ability"] == "engineer":
 				var fwd := Vector3(sin(me.yaw), 0.0, cos(me.yaw))
 				var it := ThrowableItem.new()
@@ -237,10 +258,13 @@ func _physics_process(dt: float) -> void:
 		_sync_item_meshes(snaps)
 	else:
 		# Send live inputs to authoritative server (~12Hz + instant on button events — eliminates TCP bloat!)
+		var t_req: int = 0
 		var urgent: bool = bool(inp["jump_pressed"]) or bool(inp["slide_pressed"]) or bool(inp["attack_pressed"]) or bool(inp["throw_pressed"]) or bool(inp["ability_pressed"])
 		_input_send_acc += dt
 		if NetworkManager.is_online() and (urgent or _input_send_acc >= 0.083):
 			_input_send_acc = 0.0
+			if bool(inp["throw_pressed"]):
+				t_req = Time.get_ticks_usec()
 			NetworkManager.send_input.rpc_id(1, inp["move"], inp["jump_held"], inp["jump_pressed"], inp["slide_pressed"], inp["attack_pressed"], inp["throw_pressed"], inp["ability_pressed"])
 
 		# Instant 0ms local prediction for ALL controls (hits/KOs/scores remain 100% server-authoritative!)
@@ -253,8 +277,46 @@ func _physics_process(dt: float) -> void:
 			if inp["attack_pressed"]: me.in_attack_pressed = true
 			if inp["throw_pressed"]: me.in_throw_pressed = true
 			if inp["ability_pressed"]: me.in_ability_pressed = true
+			var t_proc: int = Time.get_ticks_usec()
 			var ev := me.step(_collision, _match_time, dt)
 			_play_local_step_fx(me, ev)
+			# Instant 0ms local predicted bomb spawn (server remains 100% authoritative for blasts/KOs!)
+			if bool(ev["threw"]):
+				var fwd := Vector3(sin(me.yaw), 0.0, cos(me.yaw))
+				var p_kind: String = "bomb"
+				var p_it := ThrowableItem.new()
+				p_it.setup(_next_pred_id, p_kind, my_id, me.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(me.vel.x, 0.0, me.vel.z) * 0.14)
+				_next_pred_id -= 1
+				var t_inst: int = Time.get_ticks_usec()
+				_pred_items.append({"item": p_it, "age": 0.0})
+				# Show immediately on this exact physics tick (no wait for next snapshot!)
+				_update_single_item_mesh(p_it.id, p_it.kind, p_it.pos, p_it.vel)
+				var t_vis: int = Time.get_ticks_usec()
+				last_throw_stats = {
+					"mode": "online",
+					"tap_usec": _touch.last_throw_tap_usec,
+					"proc_usec": t_proc,
+					"req_usec": t_req if t_req > 0 else t_proc,
+					"inst_usec": t_inst,
+					"vis_usec": t_vis,
+					"srv_ack_usec": 0,
+				}
+		# Advance local predicted bombs smoothly until matched & handed off to authoritative server bomb
+		var pi: int = _pred_items.size() - 1
+		while pi >= 0:
+			var entry: Dictionary = _pred_items[pi]
+			entry["age"] = float(entry["age"]) + dt
+			var p_it: ThrowableItem = entry["item"]
+			p_it.step(_collision, _match_time, dt)
+			# Safety TTL: discard cleanly if server never confirmed (e.g. KO'd/rate-limited) — never explodes locally!
+			if float(entry["age"]) > 0.90:
+				var old_id: int = p_it.id
+				if _item_meshes.has(old_id):
+					_return_item_mesh(old_id)
+				_pred_items.remove_at(pi)
+			else:
+				_update_single_item_mesh(p_it.id, p_it.kind, p_it.pos, p_it.vel)
+			pi -= 1
 
 func _play_local_step_fx(me: PlayerPhysics, ev: Dictionary) -> void:
 	if ev["jumped"]: AudioManager.play_sfx("jump"); _vfx.dust(me.pos)
@@ -327,33 +389,133 @@ func _on_snapshot(snap: Dictionary) -> void:
 				_players[pid].apply_local_reconcile(ps)
 			else:
 				_players[pid].apply_snapshot(ps, 0.36)
-	_sync_item_meshes(snap.get("it", []))
+	# Reconcile any new authoritative server bombs belonging to us against local predicted bombs (never duplicate!)
+	var srv_list: Array = snap.get("it", [])
+	var active_srv_ids: Dictionary = {}
+	for raw_it in srv_list:
+		var sid: int = int(raw_it["i"])
+		active_srv_ids[sid] = true
+		if not _known_srv_item_ids.has(sid):
+			_known_srv_item_ids[sid] = true
+			var srv_kind: String = str(raw_it.get("k", "bomb"))
+			if int(raw_it.get("o", 0)) == my_id and srv_kind != "bumper" and not _pred_items.is_empty():
+				var matched: Dictionary = _pred_items.pop_front()
+				var p_it: ThrowableItem = matched["item"]
+				if int(last_throw_stats.get("srv_ack_usec", 0)) == 0:
+					last_throw_stats["srv_ack_usec"] = Time.get_ticks_usec()
+				# Seamlessly hand off the already-visible predicted mesh node to the authoritative server ID!
+				if _item_meshes.has(p_it.id):
+					var pred_node: Node3D = _item_meshes[p_it.id]
+					var pred_kind: String = str(pred_node.get_meta("pool_kind", "bomb"))
+					if pred_kind == srv_kind:
+						_item_meshes[sid] = pred_node
+						_item_meshes.erase(p_it.id)
+					else:
+						# In bomb_chaos, server may select bounce/sticky/freeze — swap cleanly with zero duplication!
+						var carry_pos: Vector3 = pred_node.position
+						_return_item_mesh(p_it.id)
+						var swapped: Node3D = _borrow_item_mesh(srv_kind)
+						swapped.position = carry_pos
+						_item_meshes[sid] = swapped
+	# Prevent unbounded growth of _known_srv_item_ids over long matches
+	if _known_srv_item_ids.size() > 128:
+		for old_sid in _known_srv_item_ids.keys().duplicate():
+			if not active_srv_ids.has(old_sid):
+				_known_srv_item_ids.erase(old_sid)
+	# Keep active predicted bombs visible alongside authoritative server items
+	var combined: Array = srv_list.duplicate()
+	for entry in _pred_items:
+		var p_it: ThrowableItem = entry["item"]
+		combined.append(p_it.to_snapshot())
+	_sync_item_meshes(combined)
+
+func _init_item_pool() -> void:
+	# Pre-allocate shared meshes & materials ONCE in _ready() so throwing a bomb causes ZERO main-thread hitch!
+	var sp_bomb := SphereMesh.new(); sp_bomb.radius = 0.44; sp_bomb.height = 0.88; sp_bomb.radial_segments = 12; sp_bomb.rings = 6
+	var sp_ball := SphereMesh.new(); sp_ball.radius = 1.25; sp_ball.height = 2.5; sp_ball.radial_segments = 16; sp_ball.rings = 8
+	var bm_sticky := BoxMesh.new(); bm_sticky.size = Vector3(0.68, 0.68, 0.68)
+	var cm_bump := CylinderMesh.new(); cm_bump.top_radius = 0.85; cm_bump.bottom_radius = 0.92; cm_bump.height = 0.75; cm_bump.radial_segments = 12
+	var cm_cap := CylinderMesh.new(); cm_cap.top_radius = 0.14; cm_cap.bottom_radius = 0.18; cm_cap.height = 0.22; cm_cap.radial_segments = 8
+	var tm_ring := TorusMesh.new(); tm_ring.inner_radius = 0.56; tm_ring.outer_radius = 0.66; tm_ring.rings = 16; tm_ring.ring_segments = 6
+	var tm_band := TorusMesh.new(); tm_band.inner_radius = 1.18; tm_band.outer_radius = 1.29; tm_band.rings = 16; tm_band.ring_segments = 6
+
+	var m_bomb := StandardMaterial3D.new(); m_bomb.albedo_color = Color(0.12, 0.13, 0.18); m_bomb.roughness = 0.32; m_bomb.emission_enabled = true; m_bomb.emission = Color(1.0, 0.36, 0.10); m_bomb.emission_energy_multiplier = 0.45
+	var m_cap := StandardMaterial3D.new(); m_cap.albedo_color = Color(1.0, 0.80, 0.18); m_cap.emission_enabled = true; m_cap.emission = Color(1.0, 0.52, 0.08); m_cap.emission_energy_multiplier = 0.9
+	var m_ring := StandardMaterial3D.new(); m_ring.albedo_color = Color(1.0, 0.42, 0.14, 0.55); m_ring.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m_ring.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var m_bounce := StandardMaterial3D.new(); m_bounce.albedo_color = Color(1.0, 0.40, 0.76); m_bounce.roughness = 0.25; m_bounce.emission_enabled = true; m_bounce.emission = Color(1.0, 0.22, 0.58); m_bounce.emission_energy_multiplier = 0.45
+	var m_sticky := StandardMaterial3D.new(); m_sticky.albedo_color = Color(0.24, 0.90, 0.38); m_sticky.roughness = 0.35; m_sticky.emission_enabled = true; m_sticky.emission = Color(0.16, 0.76, 0.28); m_sticky.emission_energy_multiplier = 0.42
+	var m_freeze := StandardMaterial3D.new(); m_freeze.albedo_color = Color(0.32, 0.88, 1.0); m_freeze.roughness = 0.18; m_freeze.emission_enabled = true; m_freeze.emission = Color(0.20, 0.76, 1.0); m_freeze.emission_energy_multiplier = 0.55
+	var m_bump := StandardMaterial3D.new(); m_bump.albedo_color = Color(0.24, 0.88, 0.58); m_bump.emission_enabled = true; m_bump.emission = Color(0.18, 0.78, 0.50); m_bump.emission_energy_multiplier = 0.35
+	var m_ball := StandardMaterial3D.new(); m_ball.albedo_color = Color(0.95, 0.96, 1.0); m_ball.roughness = 0.42
+	var m_band := StandardMaterial3D.new(); m_band.albedo_color = Color(0.14, 0.16, 0.24)
+
+	_item_shared_res = {
+		"sp_bomb": sp_bomb, "sp_ball": sp_ball, "bm_sticky": bm_sticky, "cm_bump": cm_bump,
+		"cm_cap": cm_cap, "tm_ring": tm_ring, "tm_band": tm_band,
+		"m_bomb": m_bomb, "m_cap": m_cap, "m_ring": m_ring, "m_bounce": m_bounce,
+		"m_sticky": m_sticky, "m_freeze": m_freeze, "m_bump": m_bump, "m_ball": m_ball, "m_band": m_band,
+	}
+	for k in ["bomb", "bounce", "sticky", "freeze"]:
+		_item_pool[k] = []
+		var count := 8 if k == "bomb" else 3
+		for _i in range(count):
+			var node := _create_item_mesh(k)
+			node.visible = false
+			node.set_meta("pool_kind", k)
+			add_child(node)
+			_item_pool[k].append(node)
+
+func _borrow_item_mesh(kind: String) -> Node3D:
+	if _item_pool.has(kind) and not _item_pool[kind].is_empty():
+		var n: Node3D = _item_pool[kind].pop_back()
+		var bp := n.get_node_or_null("RollPivot") as Node3D
+		if bp:
+			bp.rotation = Vector3.ZERO
+		n.visible = true
+		return n
+	var fresh := _create_item_mesh(kind)
+	fresh.set_meta("pool_kind", kind)
+	add_child(fresh)
+	return fresh
+
+func _return_item_mesh(iid: int) -> void:
+	if not _item_meshes.has(iid):
+		return
+	var node: Node3D = _item_meshes[iid]
+	_item_meshes.erase(iid)
+	var k: String = str(node.get_meta("pool_kind", "bomb"))
+	node.visible = false
+	var bp := node.get_node_or_null("RollPivot") as Node3D
+	if bp:
+		bp.rotation = Vector3.ZERO
+	if _item_pool.has(k) and _item_pool[k].size() < 12:
+		_item_pool[k].append(node)
+	else:
+		node.queue_free()
+
+func _update_single_item_mesh(iid: int, kind: String, pos: Vector3, iv: Vector3) -> void:
+	if not _item_meshes.has(iid):
+		_item_meshes[iid] = _borrow_item_mesh(kind)
+	var node: Node3D = _item_meshes[iid]
+	node.position = pos
+	var horiz := Vector3(iv.x, 0.0, iv.z)
+	var spd := horiz.length()
+	var ball_pivot := node.get_node_or_null("RollPivot") as Node3D
+	if ball_pivot and spd > 0.22:
+		var r_rad := 1.25 if kind == "ball" else 0.44
+		var axis := Vector3.UP.cross(horiz / spd).normalized()
+		var ang := clampf(spd * get_process_delta_time() / r_rad, 0.0, 0.35)
+		ball_pivot.rotate(axis, ang)
 
 func _sync_item_meshes(items_list: Array) -> void:
 	var seen := {}
 	for it in items_list:
 		var iid: int = int(it["i"])
 		seen[iid] = true
-		if not _item_meshes.has(iid):
-			var n := _create_item_mesh(str(it["k"]))
-			add_child(n)
-			_item_meshes[iid] = n
-		var node: Node3D = _item_meshes[iid]
-		node.global_position = it["p"]
-		var iv: Vector3 = it.get("v", Vector3.ZERO)
-		var horiz := Vector3(iv.x, 0.0, iv.z)
-		var spd := horiz.length()
-		var ball_pivot := node.get_node_or_null("RollPivot") as Node3D
-		if ball_pivot and spd > 0.22:
-			# True physics rolling around axis perpendicular to horizontal velocity (ground ring stays flat!)
-			var r_rad := 1.25 if str(it["k"]) == "ball" else 0.44
-			var axis := Vector3.UP.cross(horiz / spd).normalized()
-			var ang := clampf(spd * get_process_delta_time() / r_rad, 0.0, 0.35)
-			ball_pivot.rotate(axis, ang)
+		_update_single_item_mesh(iid, str(it["k"]), it["p"], it.get("v", Vector3.ZERO))
 	for iid in _item_meshes.keys().duplicate():
 		if not seen.has(iid):
-			_item_meshes[iid].queue_free()
-			_item_meshes.erase(iid)
+			_return_item_mesh(iid)
 
 func _create_item_mesh(kind: String) -> Node3D:
 	var n := Node3D.new()
@@ -361,76 +523,40 @@ func _create_item_mesh(kind: String) -> Node3D:
 	pivot.name = "RollPivot"
 	n.add_child(pivot)
 	var m := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
 	match kind:
 		"bounce":
-			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
-			m.mesh = sp
-			mat.albedo_color = Color(1.0, 0.40, 0.76)
-			mat.roughness = 0.25
-			mat.emission_enabled = true; mat.emission = Color(1.0, 0.22, 0.58)
-			mat.emission_energy_multiplier = 0.45
+			m.mesh = _item_shared_res["sp_bomb"]
+			m.material_override = _item_shared_res["m_bounce"]
 		"sticky":
-			var bm := BoxMesh.new(); bm.size = Vector3(0.68, 0.68, 0.68)
-			m.mesh = bm
-			mat.albedo_color = Color(0.24, 0.90, 0.38)
-			mat.roughness = 0.35
-			mat.emission_enabled = true; mat.emission = Color(0.16, 0.76, 0.28)
-			mat.emission_energy_multiplier = 0.42
+			m.mesh = _item_shared_res["bm_sticky"]
+			m.material_override = _item_shared_res["m_sticky"]
 		"freeze":
-			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
-			m.mesh = sp
-			mat.albedo_color = Color(0.32, 0.88, 1.0)
-			mat.roughness = 0.18
-			mat.emission_enabled = true; mat.emission = Color(0.20, 0.76, 1.0)
-			mat.emission_energy_multiplier = 0.55
+			m.mesh = _item_shared_res["sp_bomb"]
+			m.material_override = _item_shared_res["m_freeze"]
 		"bumper":
-			var cm := CylinderMesh.new(); cm.top_radius = 0.85; cm.bottom_radius = 0.92; cm.height = 0.75
-			m.mesh = cm
-			mat.albedo_color = Color(0.24, 0.88, 0.58)
-			mat.emission_enabled = true; mat.emission = Color(0.18, 0.78, 0.50)
-			mat.emission_energy_multiplier = 0.35
+			m.mesh = _item_shared_res["cm_bump"]
+			m.material_override = _item_shared_res["m_bump"]
 		"ball":
-			var sp := SphereMesh.new(); sp.radius = 1.25; sp.height = 2.5
-			m.mesh = sp
-			mat.albedo_color = Color(0.95, 0.96, 1.0)
-			mat.roughness = 0.42
-			# Classic soccer stripe band so rolling is super readable
+			m.mesh = _item_shared_res["sp_ball"]
+			m.material_override = _item_shared_res["m_ball"]
 			var band := MeshInstance3D.new()
-			var bt := TorusMesh.new(); bt.inner_radius = 1.18; bt.outer_radius = 1.29
-			band.mesh = bt
-			var bmat := StandardMaterial3D.new(); bmat.albedo_color = Color(0.14, 0.16, 0.24)
-			band.material_override = bmat
+			band.mesh = _item_shared_res["tm_band"]
+			band.material_override = _item_shared_res["m_band"]
 			pivot.add_child(band)
 		_:
-			var sp := SphereMesh.new(); sp.radius = 0.44; sp.height = 0.88
-			m.mesh = sp
-			mat.albedo_color = Color(0.12, 0.13, 0.18)
-			mat.roughness = 0.32
-			mat.emission_enabled = true; mat.emission = Color(1.0, 0.36, 0.10)
-			mat.emission_energy_multiplier = 0.45
-			# Visible glowing fuse stripe so rolling physics reads vividly!
+			m.mesh = _item_shared_res["sp_bomb"]
+			m.material_override = _item_shared_res["m_bomb"]
 			var cap := MeshInstance3D.new()
-			var cbm := CylinderMesh.new(); cbm.top_radius = 0.14; cbm.bottom_radius = 0.18; cbm.height = 0.22
-			cap.mesh = cbm
-			var cmat := StandardMaterial3D.new(); cmat.albedo_color = Color(1.0, 0.80, 0.18)
-			cmat.emission_enabled = true; cmat.emission = Color(1.0, 0.52, 0.08); cmat.emission_energy_multiplier = 0.9
-			cap.material_override = cmat
+			cap.mesh = _item_shared_res["cm_cap"]
+			cap.material_override = _item_shared_res["m_cap"]
 			cap.position = Vector3(0, 0.42, 0)
 			pivot.add_child(cap)
-			# Flat ground blast ring indicator (stays FLAT on floor while RollPivot rolls!)
 			var ring := MeshInstance3D.new()
-			var rt := TorusMesh.new(); rt.inner_radius = 0.56; rt.outer_radius = 0.66
-			ring.mesh = rt
-			var rmat := StandardMaterial3D.new()
-			rmat.albedo_color = Color(1.0, 0.42, 0.14, 0.55)
-			rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			ring.material_override = rmat
+			ring.mesh = _item_shared_res["tm_ring"]
+			ring.material_override = _item_shared_res["m_ring"]
 			ring.scale = Vector3(1, 0.22, 1)
 			ring.position = Vector3(0, -0.34, 0)
 			n.add_child(ring)
-	m.material_override = mat
 	pivot.add_child(m)
 	return n
 

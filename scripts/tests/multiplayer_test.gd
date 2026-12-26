@@ -26,6 +26,8 @@ var _created := false
 var _joined := false
 var _started := false
 var _timeout := 36.0
+var _throw_sent_usec: int = 0
+var _throw_ack_ms: float = -1.0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -88,6 +90,12 @@ func _on_snap(snap: Dictionary) -> void:
 	if did_reconnect:
 		snaps_after_rc += 1
 	var my_id := NetworkManager.get_my_peer_id()
+	if _throw_sent_usec > 0 and _throw_ack_ms < 0.0:
+		for raw_it in snap.get("it", []):
+			if int(raw_it.get("o", 0)) == my_id:
+				_throw_ack_ms = float(Time.get_ticks_usec() - _throw_sent_usec) / 1000.0
+				print("[%s] BOMB_SRV_ACK_MS=%.1f kind=%s" % [bot_name, _throw_ack_ms, str(raw_it.get("k", "bomb"))])
+				break
 	for ps in snap.get("pl", []):
 		if int(ps["id"]) == my_id:
 			var p: Vector3 = ps["p"]
@@ -117,6 +125,8 @@ func _process(dt: float) -> void:
 		if _input_t >= 0.05:
 			_input_t = 0.0
 			var mv := Vector2(sin(_t * 2.0), cos(_t * 2.0))
+			if snaps == 20 and _throw_sent_usec == 0:
+				_throw_sent_usec = Time.get_ticks_usec()
 			NetworkManager.send_input.rpc_id(1, mv, false, snaps == 5, snaps == 10, snaps == 15, snaps == 20, snaps == 25)
 		if test_reconnect and not sent_dc and snaps >= 12:
 			sent_dc = true

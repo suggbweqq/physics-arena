@@ -1,7 +1,7 @@
 extends Node
 ## PHYSICS ARENA — Global Configuration & Physics Constants
 
-const GAME_VERSION := "2.7.0"
+const GAME_VERSION := "2.8.0"
 const MAX_ROOM_PLAYERS := 10
 const MIN_ROOM_PLAYERS := 2
 const DEFAULT_PORT := 9090

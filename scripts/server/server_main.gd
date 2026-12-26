@@ -648,6 +648,8 @@ func _spawn_throwable(r: RoomState, p: PlayerPhysics, kind: String) -> void:
 	it.setup(_next_item_id, kind, p.peer_id, p.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(p.vel.x, 0.0, p.vel.z) * 0.14)
 	_next_item_id += 1
 	r.items.append(it)
+	# Trigger immediate next-tick snapshot so all clients receive thrown bombs with minimal delay!
+	r.snap_acc = 1.0
 	_broadcast_event(r, {"t": "sfx", "k": "throw", "id": p.peer_id})
 
 func _trigger_ability(r: RoomState, p: PlayerPhysics, ab: String) -> void:

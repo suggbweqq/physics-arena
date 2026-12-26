@@ -9,6 +9,7 @@ var _jump_queued: bool = false
 var _slide_queued: bool = false
 var _attack_queued: bool = false
 var _throw_queued: bool = false
+var last_throw_tap_usec: int = 0
 var _ability_queued: bool = false
 
 var _joy_touch_id: int = -1
@@ -97,7 +98,10 @@ func consume_inputs() -> Dictionary:
 	var j_press := _jump_queued or Input.is_action_just_pressed("action_jump")
 	var sl_press := _slide_queued or Input.is_action_just_pressed("action_slide")
 	var at_press := _attack_queued or Input.is_action_just_pressed("action_attack")
-	var th_press := _throw_queued or Input.is_action_just_pressed("action_throw")
+	var th_kb := Input.is_action_just_pressed("action_throw")
+	if th_kb and not _throw_queued:
+		last_throw_tap_usec = Time.get_ticks_usec()
+	var th_press := _throw_queued or th_kb
 	var ab_press := _ability_queued or Input.is_action_just_pressed("action_ability")
 
 	_jump_queued = false
@@ -161,7 +165,9 @@ func _trigger_btn(k: String) -> void:
 			jump_held = true
 			_jump_queued = true
 		"attack": _attack_queued = true
-		"throw": _throw_queued = true
+		"throw":
+			last_throw_tap_usec = Time.get_ticks_usec()
+			_throw_queued = true
 		"ability": _ability_queued = true
 		"slide": _slide_queued = true
 
