@@ -22,10 +22,9 @@ var _item_pool: Dictionary = {}    # kind -> Array[Node3D]
 var _item_shared_res: Dictionary = {} # pre-warmed meshes & materials (zero hitch on throw!)
 var _sandbox_items: Array = []     # Array[ThrowableItem] (offline practice only)
 var _sandbox_item_id: int = 1
-var _pred_items: Array = []        # Local predicted bombs [{ item: ThrowableItem, age: float }] (online 0ms feedback!)
-var _next_pred_id: int = -1
-var _known_srv_item_ids: Dictionary = {} # tracks server IDs already matched to a predicted bomb
-var last_throw_stats: Dictionary = {}    # 5-stage microsecond timestamps for throw latency diagnostics
+var _throw_seq: int = 0            # Monotonic sequence ID for reliable single-authoritative req_throw()
+var _known_srv_item_ids: Dictionary = {} # tracks seen authoritative server item IDs
+var last_throw_stats: Dictionary = {}    # timestamp diagnostics for throw latency
 var _sandbox_bomb_rain: bool = false
 var _sandbox_rain_timer: float = 2.0
 var _sandbox_king_timer: float = 14.0
@@ -257,17 +256,15 @@ func _physics_process(dt: float) -> void:
 			i -= 1
 		_sync_item_meshes(snaps)
 	else:
-		# Send live inputs to authoritative server (~12Hz + instant on button events — eliminates TCP bloat!)
-		var t_req: int = 0
-		var urgent: bool = bool(inp["jump_pressed"]) or bool(inp["slide_pressed"]) or bool(inp["attack_pressed"]) or bool(inp["throw_pressed"]) or bool(inp["ability_pressed"])
+		# Send live inputs to authoritative server (~12Hz + instant on button events — throw uses reliable req_throw!)
+		var urgent: bool = bool(inp["jump_pressed"]) or bool(inp["slide_pressed"]) or bool(inp["attack_pressed"]) or bool(inp["ability_pressed"])
 		_input_send_acc += dt
 		if NetworkManager.is_online() and (urgent or _input_send_acc >= 0.083):
 			_input_send_acc = 0.0
-			if bool(inp["throw_pressed"]):
-				t_req = Time.get_ticks_usec()
-			NetworkManager.send_input.rpc_id(1, inp["move"], inp["jump_held"], inp["jump_pressed"], inp["slide_pressed"], inp["attack_pressed"], inp["throw_pressed"], inp["ability_pressed"])
+			# Always pass false for throw_pressed so bombs ONLY travel via the single reliable req_throw RPC!
+			NetworkManager.send_input.rpc_id(1, inp["move"], inp["jump_held"], inp["jump_pressed"], inp["slide_pressed"], inp["attack_pressed"], false, inp["ability_pressed"])
 
-		# Instant 0ms local prediction for ALL controls (hits/KOs/scores remain 100% server-authoritative!)
+		# Instant local animation/SFX prediction for controls; server is the ONLY spawner of online bombs!
 		if _players.has(my_id):
 			var me: PlayerPhysics = _players[my_id]
 			me.in_move = inp["move"]
@@ -280,43 +277,20 @@ func _physics_process(dt: float) -> void:
 			var t_proc: int = Time.get_ticks_usec()
 			var ev := me.step(_collision, _match_time, dt)
 			_play_local_step_fx(me, ev)
-			# Instant 0ms local predicted bomb spawn (server remains 100% authoritative for blasts/KOs!)
-			if bool(ev["threw"]):
-				var fwd := Vector3(sin(me.yaw), 0.0, cos(me.yaw))
-				var p_kind: String = "bomb"
-				var p_it := ThrowableItem.new()
-				p_it.setup(_next_pred_id, p_kind, my_id, me.pos + fwd * 0.78 + Vector3(0, 1.05, 0), fwd * GameConfig.THROW_SPEED + Vector3(0, GameConfig.THROW_UP_SPEED, 0) + Vector3(me.vel.x, 0.0, me.vel.z) * 0.14)
-				_next_pred_id -= 1
-				var t_inst: int = Time.get_ticks_usec()
-				_pred_items.append({"item": p_it, "age": 0.0})
-				# Show immediately on this exact physics tick (no wait for next snapshot!)
-				_update_single_item_mesh(p_it.id, p_it.kind, p_it.pos, p_it.vel)
-				var t_vis: int = Time.get_ticks_usec()
+			if bool(ev["threw"]) and NetworkManager.is_online():
+				_throw_seq += 1
+				var t_req: int = Time.get_ticks_usec()
+				NetworkManager.req_throw.rpc_id(1, _throw_seq)
 				last_throw_stats = {
 					"mode": "online",
+					"throw_seq": _throw_seq,
 					"tap_usec": _touch.last_throw_tap_usec,
 					"proc_usec": t_proc,
-					"req_usec": t_req if t_req > 0 else t_proc,
-					"inst_usec": t_inst,
-					"vis_usec": t_vis,
+					"req_usec": t_req,
+					"inst_usec": 0,
+					"vis_usec": 0,
 					"srv_ack_usec": 0,
 				}
-		# Advance local predicted bombs smoothly until matched & handed off to authoritative server bomb
-		var pi: int = _pred_items.size() - 1
-		while pi >= 0:
-			var entry: Dictionary = _pred_items[pi]
-			entry["age"] = float(entry["age"]) + dt
-			var p_it: ThrowableItem = entry["item"]
-			p_it.step(_collision, _match_time, dt)
-			# Safety TTL: discard cleanly if server never confirmed (e.g. KO'd/rate-limited) — never explodes locally!
-			if float(entry["age"]) > 0.90:
-				var old_id: int = p_it.id
-				if _item_meshes.has(old_id):
-					_return_item_mesh(old_id)
-				_pred_items.remove_at(pi)
-			else:
-				_update_single_item_mesh(p_it.id, p_it.kind, p_it.pos, p_it.vel)
-			pi -= 1
 
 func _play_local_step_fx(me: PlayerPhysics, ev: Dictionary) -> void:
 	if ev["jumped"]: AudioManager.play_sfx("jump"); _vfx.dust(me.pos)
@@ -389,7 +363,7 @@ func _on_snapshot(snap: Dictionary) -> void:
 				_players[pid].apply_local_reconcile(ps)
 			else:
 				_players[pid].apply_snapshot(ps, 0.36)
-	# Reconcile any new authoritative server bombs belonging to us against local predicted bombs (never duplicate!)
+	# Single authoritative item list: strictly 1 unique server ID -> 1 pooled mesh node!
 	var srv_list: Array = snap.get("it", [])
 	var active_srv_ids: Dictionary = {}
 	for raw_it in srv_list:
@@ -397,37 +371,16 @@ func _on_snapshot(snap: Dictionary) -> void:
 		active_srv_ids[sid] = true
 		if not _known_srv_item_ids.has(sid):
 			_known_srv_item_ids[sid] = true
-			var srv_kind: String = str(raw_it.get("k", "bomb"))
-			if int(raw_it.get("o", 0)) == my_id and srv_kind != "bumper" and not _pred_items.is_empty():
-				var matched: Dictionary = _pred_items.pop_front()
-				var p_it: ThrowableItem = matched["item"]
-				if int(last_throw_stats.get("srv_ack_usec", 0)) == 0:
-					last_throw_stats["srv_ack_usec"] = Time.get_ticks_usec()
-				# Seamlessly hand off the already-visible predicted mesh node to the authoritative server ID!
-				if _item_meshes.has(p_it.id):
-					var pred_node: Node3D = _item_meshes[p_it.id]
-					var pred_kind: String = str(pred_node.get_meta("pool_kind", "bomb"))
-					if pred_kind == srv_kind:
-						_item_meshes[sid] = pred_node
-						_item_meshes.erase(p_it.id)
-					else:
-						# In bomb_chaos, server may select bounce/sticky/freeze — swap cleanly with zero duplication!
-						var carry_pos: Vector3 = pred_node.position
-						_return_item_mesh(p_it.id)
-						var swapped: Node3D = _borrow_item_mesh(srv_kind)
-						swapped.position = carry_pos
-						_item_meshes[sid] = swapped
+			if int(raw_it.get("o", 0)) == my_id and str(raw_it.get("k", "bomb")) != "bumper" and int(last_throw_stats.get("srv_ack_usec", 0)) == 0:
+				var t_ack: int = Time.get_ticks_usec()
+				last_throw_stats["srv_ack_usec"] = t_ack
+				last_throw_stats["vis_usec"] = t_ack
 	# Prevent unbounded growth of _known_srv_item_ids over long matches
 	if _known_srv_item_ids.size() > 128:
 		for old_sid in _known_srv_item_ids.keys().duplicate():
 			if not active_srv_ids.has(old_sid):
 				_known_srv_item_ids.erase(old_sid)
-	# Keep active predicted bombs visible alongside authoritative server items
-	var combined: Array = srv_list.duplicate()
-	for entry in _pred_items:
-		var p_it: ThrowableItem = entry["item"]
-		combined.append(p_it.to_snapshot())
-	_sync_item_meshes(combined)
+	_sync_item_meshes(srv_list)
 
 func _init_item_pool() -> void:
 	# Pre-allocate shared meshes & materials ONCE in _ready() so throwing a bomb causes ZERO main-thread hitch!
@@ -654,6 +607,24 @@ func _on_back_to_lobby() -> void:
 func _on_leave_match() -> void:
 	NetworkManager.leave_room()
 	get_tree().change_scene_to_file("res://scenes/main/main_menu.tscn")
+
+func _exit_tree() -> void:
+	# Explicitly disconnect all NetworkManager listeners so stale handlers never survive scene changes
+	if NetworkManager.snapshot_received.is_connected(_on_snapshot):
+		NetworkManager.snapshot_received.disconnect(_on_snapshot)
+	if NetworkManager.match_event_received.is_connected(_on_match_event):
+		NetworkManager.match_event_received.disconnect(_on_match_event)
+	if NetworkManager.match_ended.is_connected(_on_match_ended):
+		NetworkManager.match_ended.disconnect(_on_match_ended)
+	if NetworkManager.ping_updated.is_connected(_on_ping_updated):
+		NetworkManager.ping_updated.disconnect(_on_ping_updated)
+	if NetworkManager.connection_state_changed.is_connected(_on_conn_state_changed):
+		NetworkManager.connection_state_changed.disconnect(_on_conn_state_changed)
+	if NetworkManager.room_state_updated.is_connected(_on_room_state_updated):
+		NetworkManager.room_state_updated.disconnect(_on_room_state_updated)
+	_item_meshes.clear()
+	_known_srv_item_ids.clear()
+	_sandbox_items.clear()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:

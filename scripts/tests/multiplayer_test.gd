@@ -28,6 +28,8 @@ var _started := false
 var _timeout := 36.0
 var _throw_sent_usec: int = 0
 var _throw_ack_ms: float = -1.0
+var _seen_my_bombs: Dictionary = {}
+var _throw_sent: bool = false
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -90,12 +92,17 @@ func _on_snap(snap: Dictionary) -> void:
 	if did_reconnect:
 		snaps_after_rc += 1
 	var my_id := NetworkManager.get_my_peer_id()
-	if _throw_sent_usec > 0 and _throw_ack_ms < 0.0:
+	if _throw_sent_usec > 0:
 		for raw_it in snap.get("it", []):
-			if int(raw_it.get("o", 0)) == my_id:
-				_throw_ack_ms = float(Time.get_ticks_usec() - _throw_sent_usec) / 1000.0
-				print("[%s] BOMB_SRV_ACK_MS=%.1f kind=%s" % [bot_name, _throw_ack_ms, str(raw_it.get("k", "bomb"))])
-				break
+			if int(raw_it.get("o", 0)) == my_id and str(raw_it.get("k", "bomb")) != "bumper":
+				var bid: int = int(raw_it["i"])
+				if not _seen_my_bombs.has(bid):
+					_seen_my_bombs[bid] = true
+					if _throw_ack_ms < 0.0:
+						_throw_ack_ms = float(Time.get_ticks_usec() - _throw_sent_usec) / 1000.0
+						print("[%s] BOMB_SRV_ACK_MS=%.1f kind=%s id=%d" % [bot_name, _throw_ack_ms, str(raw_it.get("k", "bomb")), bid])
+					else:
+						print("[%s] DUPLICATE_BOMB_FAIL id=%d total=%d" % [bot_name, bid, _seen_my_bombs.size()])
 	for ps in snap.get("pl", []):
 		if int(ps["id"]) == my_id:
 			var p: Vector3 = ps["p"]
@@ -125,8 +132,12 @@ func _process(dt: float) -> void:
 		if _input_t >= 0.05:
 			_input_t = 0.0
 			var mv := Vector2(sin(_t * 2.0), cos(_t * 2.0))
-			if snaps == 20 and _throw_sent_usec == 0:
+			if snaps == 20 and not _throw_sent:
+				_throw_sent = true
 				_throw_sent_usec = Time.get_ticks_usec()
+				# Intentionally send duplicate req_throw(1) + throw_pressed=true inside send_input to prove server spawns EXACTLY 1 bomb!
+				NetworkManager.req_throw.rpc_id(1, 1)
+				NetworkManager.req_throw.rpc_id(1, 1)
 			NetworkManager.send_input.rpc_id(1, mv, false, snaps == 5, snaps == 10, snaps == 15, snaps == 20, snaps == 25)
 		if test_reconnect and not sent_dc and snaps >= 12:
 			sent_dc = true
@@ -141,7 +152,13 @@ func _process(dt: float) -> void:
 				NetworkManager.disconnect_net()
 				get_tree().quit(0)
 		elif snaps >= 26 and moved_dist > 0.6:
-			print("MP_CLIENT_PASS name=%s snaps=%d moved=%.2f max_members=%d" % [bot_name, snaps, moved_dist, max_members])
+			if _seen_my_bombs.size() > 1:
+				print("MP_DOUBLE_BOMB_FAIL name=%s bombs=%d" % [bot_name, _seen_my_bombs.size()])
+				_done = true
+				NetworkManager.disconnect_net()
+				get_tree().quit(1)
+				return
+			print("MP_CLIENT_PASS name=%s snaps=%d moved=%.2f max_members=%d my_bombs=%d" % [bot_name, snaps, moved_dist, max_members, _seen_my_bombs.size()])
 			_done = true
 			NetworkManager.disconnect_net()
 			get_tree().quit(0)

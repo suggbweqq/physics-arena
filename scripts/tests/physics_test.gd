@@ -171,8 +171,8 @@ func _ready() -> void:
 						print("  [Z-FIGHT] ", m["id"], ": ", a["id"], " <-> ", b["id"])
 	_check(zfight_count == 0, "Zero coplanar Z-fighting seams across ALL 10 maps (found %d)" % zfight_count)
 
-	# 14. 30-Consecutive-Throws Bomb Spawn Latency & Single-Spawn Deduplication Benchmark (Offline vs Online BEFORE/AFTER)
-	_run_30_throw_benchmark(col, dt)
+	# 14. Single-Authoritative Bomb Spawning & Anti-Double-Spawn Regression Suite (All 10 Maps + Rapid Tap + Seq Dedup)
+	_run_single_authoritative_bomb_tests(dt)
 
 	print("=== SUMMARY: %d passed, %d failed ===" % [_passed, _failed])
 	if _failed == 0:
@@ -181,133 +181,99 @@ func _ready() -> void:
 	else:
 		get_tree().quit(1)
 
-func _run_30_throw_benchmark(col: ArenaCollision, dt: float) -> void:
-	print("=== BOMB SPAWN LATENCY BENCHMARK (30 consecutive throws) ===")
+func _run_single_authoritative_bomb_tests(dt: float) -> void:
+	print("=== SINGLE-AUTHORITATIVE BOMB SPAWN & DEDUP TESTS ===")
 	var ms_scene_script: GDScript = load("res://scripts/game/match_scene.gd")
 	var host := Node3D.new()
 	host.set_script(ms_scene_script)
-	# Headless-safe: initialize pool & collision directly without triggering MatchScene._ready() UI/Audio
 	host._init_item_pool()
-	host._collision = col
 
-	var tp := PlayerPhysics.new()
-	tp.configure(77, 0, "ThrowTester", "nova_titan", 0, "none", Vector3(0, 0.7, 0), 3)
-
-	var offline_ms: Array = []
-	var online_after_ms: Array = []
-	var online_before_ms: Array = []
-	var unpooled_alloc_ms: Array = []
-	var dup_count: int = 0
-	var spawn_count: int = 0
-	var handoff_count: int = 0
-	var chaos_swaps: int = 0
 	var kinds: Array = ["bomb", "bounce", "sticky", "freeze"]
-	var rtt_ms: float = 160.0 # Measured Singapore Render RTT (phone VPN off)
+	var single_ok: bool = true
+	var rapid_spawned: int = 0
+	var maps_tested: int = 0
+	var unique_ids: Dictionary = {}
+	var dup_meshes: int = 0
+	var pooled_ms: Array = []
 	var sim_time: float = 0.0
 
+	# Test A: Rapid tapping (10 presses inside 0.2s) MUST spawn EXACTLY 1 bomb!
+	var rapid_col := ArenaCollision.new()
+	rapid_col.setup("sky_islands")
+	var rp := PlayerPhysics.new()
+	rp.configure(77, 0, "RapidTapper", "nova_titan", 0, "none", Vector3(0, 0.7, 0), 3)
+	for tap in range(10):
+		rp.in_throw_pressed = true
+		var ev_r: Dictionary = rp.step(rapid_col, sim_time, dt)
+		sim_time += dt
+		if bool(ev_r["threw"]):
+			rapid_spawned += 1
+	_check(rapid_spawned == 1, "Rapid tapping (10 presses in 0.17s) spawns EXACTLY 1 bomb (got %d)" % rapid_spawned)
+
+	# Test B: 30 consecutive throws cycling across ALL 10 maps -> 30 unique IDs, 1 pooled mesh per bomb, 0 duplicates!
+	var next_id: int = 1
 	for throw_idx in range(30):
-		# Wait out legitimate THROW_COOLDOWN (1.0s) so cooldown logic stays intact
+		var m_info: Dictionary = MapDB.MAPS[throw_idx % MapDB.MAPS.size()]
+		var m_col := ArenaCollision.new()
+		m_col.setup(str(m_info["id"]))
+		if throw_idx < MapDB.MAPS.size():
+			maps_tested += 1
+		var tp := PlayerPhysics.new()
+		tp.configure(88, 0, "SingleThrower", "nova_titan", 0, "none", m_col.get_spawn(0), 3)
 		for _s in range(62):
 			sim_time += dt
-			tp.step(col, sim_time, dt)
+			tp.step(m_col, sim_time, dt)
 
-		# Measure OFFLINE pooled throw pipeline (tap -> proc -> inst -> vis)
-		var t0_off: int = Time.get_ticks_usec()
+		var t0: int = Time.get_ticks_usec()
 		tp.in_throw_pressed = true
-		var ev_off: Dictionary = tp.step(col, sim_time, dt)
-		if bool(ev_off["threw"]):
-			var off_it := ThrowableItem.new()
-			off_it.setup(9000 + throw_idx, str(kinds[throw_idx % 4]), 77, tp.pos + Vector3(0, 1.05, 0.78), Vector3(0, GameConfig.THROW_UP_SPEED, GameConfig.THROW_SPEED))
-			host._update_single_item_mesh(off_it.id, off_it.kind, off_it.pos, off_it.vel)
-		var t1_off: int = Time.get_ticks_usec()
-		offline_ms.append(float(t1_off - t0_off) / 1000.0)
-		host._return_item_mesh(9000 + throw_idx)
+		var ev_t: Dictionary = tp.step(m_col, sim_time, dt)
+		if bool(ev_t["threw"]):
+			var bid: int = next_id
+			next_id += 1
+			if unique_ids.has(bid):
+				single_ok = false
+			unique_ids[bid] = true
+			var snap_list: Array = [{"i": bid, "k": str(kinds[throw_idx % 4]), "o": 88, "p": tp.pos + Vector3(0, 1.05, 0.78), "v": Vector3(0, GameConfig.THROW_UP_SPEED, GameConfig.THROW_SPEED)}]
+			host._sync_item_meshes(snap_list)
+			if host._item_meshes.size() != 1:
+				dup_meshes += 1
+			# Re-sync exact same snapshot 3x (simulates repeated snapshots) -> STILL 1 mesh node!
+			host._sync_item_meshes(snap_list)
+			host._sync_item_meshes(snap_list)
+			host._sync_item_meshes(snap_list)
+			if host._item_meshes.size() != 1:
+				dup_meshes += 1
+		var t1: int = Time.get_ticks_usec()
+		pooled_ms.append(float(t1 - t0) / 1000.0)
+		host._sync_item_meshes([]) # Cleanly returns mesh to pool
 
-		# Reset cooldown via sim clock for next online comparison throw
-		for _s in range(62):
-			sim_time += dt
-			tp.step(col, sim_time, dt)
+	# Test C: Real server _on_req_throw(seq) + _on_input(throw_pressed=true) deduplication -> EXACTLY 1 bomb!
+	var srv_script := preload("res://scripts/server/server_main.gd")
+	var srv_node := Node.new()
+	srv_node.set_script(srv_script)
+	var rm = srv_script.RoomState.new()
+	rm.code = "DEDUP1"
+	rm.phase = "playing"
+	rm.mode_id = "lps"
+	var sp := PlayerPhysics.new()
+	sp.configure(42, 0, "Deduper", "nova_titan", 0, "none", Vector3(0, 0.7, 0), 3)
+	rm.players[42] = sp
+	srv_node.rooms["DEDUP1"] = rm
+	srv_node.peer_to_room[42] = "DEDUP1"
+	srv_node._on_input(42, {"move": Vector2.ZERO, "jump_held": false, "jump_pressed": false, "slide_pressed": false, "attack_pressed": false, "throw_pressed": true, "ability_pressed": false})
+	for seq in [1, 1, 1, 2, 2]:
+		srv_node._on_req_throw(42, int(seq))
+	var srv_spawns: int = rm.items.size()
+	var srv_in_throw_ignored: bool = not sp.in_throw_pressed
+	_check(srv_spawns == 1 and srv_in_throw_ignored, "Real server _on_req_throw dedup + _on_input guard spawns EXACTLY 1 bomb (got %d, input_ignored=%s)" % [srv_spawns, str(srv_in_throw_ignored)])
+	srv_node.free()
 
-		# Measure legacy unpooled mesh+material allocation cost (part of BEFORE fix)
-		var t0_alloc: int = Time.get_ticks_usec()
-		var dummy_n := Node3D.new()
-		var dummy_m := MeshInstance3D.new()
-		var dummy_sp := SphereMesh.new(); dummy_sp.radius = 0.44; dummy_sp.height = 0.88
-		var dummy_mat := StandardMaterial3D.new(); dummy_mat.albedo_color = Color(0.12, 0.13, 0.18)
-		dummy_m.mesh = dummy_sp; dummy_m.material_override = dummy_mat
-		dummy_n.add_child(dummy_m)
-		var t1_alloc: int = Time.get_ticks_usec()
-		var alloc_ms: float = float(t1_alloc - t0_alloc) / 1000.0
-		unpooled_alloc_ms.append(alloc_ms)
-		dummy_n.free()
-
-		# Compute BEFORE fix online delay (modeled: input frame wait + 160ms RTT + 30Hz server tick + 12Hz snapshot wait + unpooled alloc)
-		var input_wait: float = float((throw_idx * 7) % 17)
-		var srv_tick_wait: float = float((throw_idx * 13) % 34)
-		var snap_wait: float = float((throw_idx * 29) % 84)
-		online_before_ms.append(input_wait + rtt_ms + srv_tick_wait + snap_wait + alloc_ms)
-
-		# Measure AFTER fix online throw (0ms local predicted spawn + pooled mesh borrow + immediate visibility)
-		host._pred_items.clear()
-		host._item_meshes.clear()
-		var t0_on: int = Time.get_ticks_usec()
-		tp.in_throw_pressed = true
-		var ev_on: Dictionary = tp.step(col, sim_time, dt)
-		if bool(ev_on["threw"]):
-			spawn_count += 1
-			var p_it := ThrowableItem.new()
-			p_it.setup(host._next_pred_id, "bomb", 77, tp.pos + Vector3(0, 1.05, 0.78), Vector3(0, GameConfig.THROW_UP_SPEED, GameConfig.THROW_SPEED))
-			host._next_pred_id -= 1
-			host._pred_items.append({"item": p_it, "age": 0.0})
-			host._update_single_item_mesh(p_it.id, p_it.kind, p_it.pos, p_it.vel)
-		var t1_on: int = Time.get_ticks_usec()
-		online_after_ms.append(float(t1_on - t0_on) / 1000.0)
-
-		# Simulate authoritative server snapshot arriving (including mixed bomb_chaos kinds!)
-		var srv_id: int = 5000 + throw_idx
-		var srv_kind: String = str(kinds[throw_idx % 4])
-		var snap_it: Array = [{"i": srv_id, "k": srv_kind, "o": 77, "p": tp.pos + Vector3(0, 1.2, 1.2), "v": Vector3(0, 4, 8)}]
-		for raw_it in snap_it:
-			var sid: int = int(raw_it["i"])
-			if not host._known_srv_item_ids.has(sid):
-				host._known_srv_item_ids[sid] = true
-				if int(raw_it["o"]) == 77 and str(raw_it["k"]) != "bumper" and not host._pred_items.is_empty():
-					var matched: Dictionary = host._pred_items.pop_front()
-					var mp_it: ThrowableItem = matched["item"]
-					handoff_count += 1
-					if host._item_meshes.has(mp_it.id):
-						var pred_node: Node3D = host._item_meshes[mp_it.id]
-						if str(pred_node.get_meta("pool_kind", "bomb")) == str(raw_it["k"]):
-							host._item_meshes[sid] = pred_node
-							host._item_meshes.erase(mp_it.id)
-						else:
-							var cpos: Vector3 = pred_node.position
-							host._return_item_mesh(mp_it.id)
-							var sw: Node3D = host._borrow_item_mesh(str(raw_it["k"]))
-							sw.position = cpos
-							host._item_meshes[sid] = sw
-							chaos_swaps += 1
-		var comb: Array = snap_it.duplicate()
-		for entry in host._pred_items:
-			comb.append(entry["item"].to_snapshot())
-		host._sync_item_meshes(comb)
-		if host._item_meshes.size() != 1:
-			dup_count += 1
-		host._return_item_mesh(srv_id)
-
-	var off_s := _summarize_ms(offline_ms)
-	var bef_s := _summarize_ms(online_before_ms)
-	var aft_s := _summarize_ms(online_after_ms)
-	var alc_s := _summarize_ms(unpooled_alloc_ms)
-	print("  [BENCH] OFFLINE (30 throws, pooled):           min=%.3fms avg=%.3fms max=%.3fms" % [off_s["min"], off_s["avg"], off_s["max"]])
-	print("  [BENCH] ONLINE BEFORE (160ms RTT + 12Hz wait): min=%.1fms avg=%.1fms max=%.1fms (unpooled alloc avg=%.3fms)" % [bef_s["min"], bef_s["avg"], bef_s["max"], alc_s["avg"]])
-	print("  [BENCH] ONLINE AFTER  (0ms pred + pooled):     min=%.3fms avg=%.3fms max=%.3fms" % [aft_s["min"], aft_s["avg"], aft_s["max"]])
-	print("  [BENCH] DEDUP: spawned=%d handoffs=%d chaos_swaps=%d duplicates=%d remaining_pred=%d" % [spawn_count, handoff_count, chaos_swaps, dup_count, host._pred_items.size()])
-	_check(spawn_count == 30 and handoff_count == 30, "All 30 consecutive throws spawned & handed off 1-to-1 (%d/%d)" % [handoff_count, spawn_count])
-	_check(dup_count == 0 and host._pred_items.is_empty(), "Zero duplicate bombs across 30 consecutive throws (dups=%d)" % dup_count)
-	_check(chaos_swaps == 22, "bomb_chaos kind-mismatch swap updated visuals cleanly (%d swaps)" % chaos_swaps)
+	var ps_sum := _summarize_ms(pooled_ms)
+	print("  [BENCH] POOLED SINGLE-BOMB SYNC (30 throws, 10 maps): min=%.3fms avg=%.3fms max=%.3fms" % [ps_sum["min"], ps_sum["avg"], ps_sum["max"]])
+	print("  [DEDUP] unique_ids=%d maps_tested=%d dup_meshes=%d active_after_clear=%d" % [unique_ids.size(), maps_tested, dup_meshes, host._item_meshes.size()])
+	_check(single_ok and unique_ids.size() == 30 and maps_tested == 10, "30 consecutive throws across all 10 maps created 30 unique bomb IDs (%d/%d)" % [unique_ids.size(), maps_tested])
+	_check(dup_meshes == 0 and host._item_meshes.is_empty(), "Zero duplicate bomb meshes across repeated snapshots & pool cleanup (dups=%d)" % dup_meshes)
 	_check(GameConfig.THROW_COOLDOWN == 1.0, "Legitimate THROW_COOLDOWN preserved (%.1fs)" % GameConfig.THROW_COOLDOWN)
-	_check(float(aft_s["avg"]) < 2.0, "Online local bomb spawn instant (<2ms avg, got %.3fms)" % float(aft_s["avg"]))
 	host.free()
 
 func _summarize_ms(arr: Array) -> Dictionary:

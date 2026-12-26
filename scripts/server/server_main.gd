@@ -31,6 +31,7 @@ class RoomState:
 	var members: Dictionary = {} # peer_id -> { peer_id, slot, name, character_id, color_index, accessory_id, ready, token, connected, dc_timer }
 	var players: Dictionary = {} # peer_id -> PlayerPhysics
 	var items: Array = []        # Array[ThrowableItem]
+	var last_throw_seq: Dictionary = {} # peer_id -> last processed reliable throw_seq (prevents duplicate spawns!)
 	var collision: ArenaCollision
 	var snap_acc: float = 0.0
 	var phys_acc: float = 0.0
@@ -75,6 +76,7 @@ func _ready() -> void:
 	NetworkManager.srv_req_update_settings.connect(_on_update_settings)
 	NetworkManager.srv_req_start_match.connect(_on_start_match)
 	NetworkManager.srv_req_rematch.connect(_on_rematch)
+	NetworkManager.srv_req_throw.connect(_on_req_throw)
 	NetworkManager.srv_input_received.connect(_on_input)
 	_dump_status()
 
@@ -208,6 +210,14 @@ func _on_reconnect(new_peer_id: int, token: String, raw_profile: Dictionary) -> 
 		r.players.erase(old_peer_id)
 		p.peer_id = new_peer_id
 		r.players[new_peer_id] = p
+	# Rebind throw_seq & ownership of any live bombs belonging to the reconnected player
+	if r.last_throw_seq.has(old_peer_id):
+		r.last_throw_seq[new_peer_id] = int(r.last_throw_seq[old_peer_id])
+		r.last_throw_seq.erase(old_peer_id)
+	for raw_it in r.items:
+		var live_it: ThrowableItem = raw_it
+		if live_it.owner_id == old_peer_id:
+			live_it.owner_id = new_peer_id
 	print("[SERVER] Peer %d reconnected to room %s (old=%d)" % [new_peer_id, code, old_peer_id])
 	_broadcast_room_state(r)
 	if r.phase == "playing":
@@ -255,6 +265,7 @@ func _on_rematch(peer_id: int) -> void:
 	r.phase = "lobby"
 	r.items.clear()
 	r.players.clear()
+	r.last_throw_seq.clear()
 	for pid in r.members.keys():
 		r.members[pid]["ready"] = false
 	_broadcast_room_state(r)
@@ -272,8 +283,26 @@ func _on_input(peer_id: int, inp: Dictionary) -> void:
 	if bool(inp["jump_pressed"]): p.in_jump_pressed = true
 	if bool(inp["slide_pressed"]): p.in_slide_pressed = true
 	if bool(inp["attack_pressed"]): p.in_attack_pressed = true
-	if bool(inp["throw_pressed"]): p.in_throw_pressed = true
+	# Thrown bombs use the single reliable, deduplicated req_throw(throw_seq) RPC — ignore throw_pressed here!
 	if bool(inp["ability_pressed"]): p.in_ability_pressed = true
+
+func _on_req_throw(peer_id: int, throw_seq: int) -> void:
+	if not _check_rate(peer_id) or not peer_to_room.has(peer_id): return
+	var r: RoomState = rooms[peer_to_room[peer_id]]
+	if r.phase != "playing" or not r.players.has(peer_id): return
+	var p: PlayerPhysics = r.players[peer_id]
+	if not p.alive or p.ragdoll_timer > 0.0: return
+	# Strict sequence deduplication: never allow the same throw_seq to spawn twice!
+	var prev_seq: int = int(r.last_throw_seq.get(peer_id, 0))
+	if throw_seq <= prev_seq:
+		return
+	r.last_throw_seq[peer_id] = throw_seq
+	# Legitimate server-authoritative cooldown check
+	if p.throw_cd > 0.0:
+		return
+	p.throw_cd = GameConfig.THROW_COOLDOWN
+	p.throw_anim_timer = 0.26
+	_spawn_throwable(r, p, _pick_throwable_kind(r.mode_id))
 
 func _add_member_to_room(r: RoomState, peer_id: int, prof: Dictionary) -> void:
 	var used_slots := {}
@@ -389,6 +418,7 @@ func _begin_match(r: RoomState) -> void:
 	r.time_left = float(mode["duration"])
 	r.items.clear()
 	r.players.clear()
+	r.last_throw_seq.clear()
 	r.bomb_rain_timer = 1.4
 	r.king_zone_idx = 0
 	r.king_zone_timer = 18.0
@@ -479,8 +509,6 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 			_broadcast_event(r, {"t": "hit", "p": p.pos, "id": p.peer_id})
 		if ev["attacked"]:
 			_resolve_punch(r, p)
-		if ev["threw"]:
-			_spawn_throwable(r, p, _pick_throwable_kind(r.mode_id))
 		var ab: String = ev["ability"]
 		if ab != "":
 			_trigger_ability(r, p, ab)

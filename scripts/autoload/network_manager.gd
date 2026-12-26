@@ -23,6 +23,7 @@ signal srv_req_toggle_ready(peer_id: int)
 signal srv_req_update_settings(peer_id: int, map_id: String, mode_id: String, bomb_rain: bool)
 signal srv_req_start_match(peer_id: int)
 signal srv_req_rematch(peer_id: int)
+signal srv_req_throw(peer_id: int, throw_seq: int)
 signal srv_input_received(peer_id: int, inp: Dictionary)
 
 var is_server: bool = false
@@ -269,6 +270,11 @@ func req_start_match() -> void:
 func req_rematch() -> void:
 	if is_server:
 		srv_req_rematch.emit(multiplayer.get_remote_sender_id())
+
+@rpc("any_peer", "reliable")
+func req_throw(throw_seq: int) -> void:
+	if is_server:
+		srv_req_throw.emit(multiplayer.get_remote_sender_id(), throw_seq)
 
 @rpc("any_peer", "unreliable_ordered")
 func req_ping(client_msec: int) -> void:

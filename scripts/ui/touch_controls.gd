@@ -80,6 +80,11 @@ func reset_inputs() -> void:
 	_joy_touch_id = -1
 	move_vec = Vector2.ZERO
 	jump_held = false
+	_jump_queued = false
+	_slide_queued = false
+	_attack_queued = false
+	_throw_queued = false
+	_ability_queued = false
 	for k in _btn_rects.keys():
 		_btn_rects[k]["tid"] = -1
 		_btn_rects[k]["pressed"] = false
@@ -126,14 +131,21 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var te := event as InputEventScreenTouch
 		if te.pressed:
-			# Check right-side action buttons first
+			# Guard against duplicate ACTION_DOWN for a pointer already tracked
+			if te.index == _joy_touch_id:
+				return
+			for k_chk in _btn_rects.keys():
+				if int(_btn_rects[k_chk]["tid"]) == te.index:
+					return
+			# Check right-side action buttons first (single trigger per press!)
 			var hit_btn := false
 			for k in _btn_rects.keys():
 				var b: Dictionary = _btn_rects[k]
 				if te.position.distance_to(b["center"]) <= float(b["r"]) * 1.18:
-					b["tid"] = te.index
-					b["pressed"] = true
-					_trigger_btn(k)
+					if not bool(b["pressed"]):
+						b["tid"] = te.index
+						b["pressed"] = true
+						_trigger_btn(k)
 					hit_btn = true
 					break
 			# Left half captures joystick
