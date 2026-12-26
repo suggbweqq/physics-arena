@@ -135,6 +135,47 @@ jobs:
           kill $SRV10_PID 2>/dev/null || true
           [ "$PASS_COUNT" -ge 10 ]
 
+          echo "=== TEST C: Real Mid-Match Disconnect & Automatic session_token Reconnect ==="
+          rm -f /tmp/pa_rc_code.txt /tmp/pa_rc_srv.log /tmp/pa_rc_c1.log /tmp/pa_rc_c2.log
+          godot4 --headless --path . res://scenes/server/server_main.tscn -- --port=19192 --status-file=/tmp/pa_status_rc.json > /tmp/pa_rc_srv.log 2>&1 &
+          RC_SRV_PID=$!
+          sleep 2.0
+          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=ws://127.0.0.1:19192 --role=host --start --code-file=/tmp/pa_rc_code.txt --name=HostRC > /tmp/pa_rc_c1.log 2>&1 &
+          RC_C1=$!
+          for i in $(seq 1 20); do [ -s /tmp/pa_rc_code.txt ] && break; sleep 0.3; done
+          CODE_RC="$(cat /tmp/pa_rc_code.txt)"
+          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=ws://127.0.0.1:19192 --role=join --code="$CODE_RC" --name=GuestRC --test-reconnect > /tmp/pa_rc_c2.log 2>&1 &
+          RC_C2=$!
+          wait $RC_C1
+          wait $RC_C2
+          cat /tmp/pa_rc_c2.log
+          grep -q "MP_RECONNECT_PASS" /tmp/pa_rc_c2.log
+          kill $RC_SRV_PID 2>/dev/null || true
+
+          echo "=== TEST D: End-to-End gateway.mjs Proxy (/health + /ws -> Godot Server) ==="
+          rm -f /tmp/pa_gw_code.txt /tmp/pa_gw_srv.log /tmp/pa_gw.log /tmp/pa_gw_c1.log /tmp/pa_gw_c2.log
+          godot4 --headless --path . res://scenes/server/server_main.tscn -- --port=19193 --status-file=/tmp/pa_gw_status.json > /tmp/pa_gw_srv.log 2>&1 &
+          GW_SRV_PID=$!
+          PORT=18193 GODOT_PORT=19193 STATUS_FILE=/tmp/pa_gw_status.json node server/gateway.mjs > /tmp/pa_gw.log 2>&1 &
+          GW_PID=$!
+          sleep 2.2
+          curl -fsS http://127.0.0.1:18193/health | tee /tmp/pa_gw_health.json
+          grep -q '"ok":true' /tmp/pa_gw_health.json
+          curl -fsI http://127.0.0.1:18193/health | head -n 1
+          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=ws://127.0.0.1:18193/ws --role=host --start --code-file=/tmp/pa_gw_code.txt --name=GwHost > /tmp/pa_gw_c1.log 2>&1 &
+          GWC1=$!
+          for i in $(seq 1 20); do [ -s /tmp/pa_gw_code.txt ] && break; sleep 0.3; done
+          CODE_GW="$(cat /tmp/pa_gw_code.txt)"
+          godot4 --headless --path . res://scenes/tests/multiplayer_test.tscn -- --url=ws://127.0.0.1:18193/ws --role=join --code="$CODE_GW" --name=GwGuest > /tmp/pa_gw_c2.log 2>&1 &
+          GWC2=$!
+          wait $GWC1
+          wait $GWC2
+          cat /tmp/pa_gw_c1.log
+          cat /tmp/pa_gw_c2.log
+          grep -q "MP_CLIENT_PASS" /tmp/pa_gw_c1.log
+          grep -q "MP_CLIENT_PASS" /tmp/pa_gw_c2.log
+          kill $GW_PID $GW_SRV_PID 2>/dev/null || true
+
       - name: Build Signed ARM64-v8a Release APK
         run: |
           chmod +x tools/build_apk.sh

@@ -89,23 +89,37 @@ func _ready() -> void:
 	_add_slider(ccard, "Control Opacity", "control_opacity", 0.35, 1.0, 0.05)
 	v.add_child(ccard)
 
-	# Server endpoint (supports custom WSS Render/VPS/LAN without secrets in APK)
-	var scard := _card(v, "ONLINE MULTIPLAYER SERVER (WEBSOCKET)", UITheme.COL_GREEN)
+	# Server status (automatic connection for normal players; manual URL hidden under Developer/LAN!)
+	var scard := _card(v, "ONLINE MULTIPLAYER STATUS", UITheme.COL_GREEN)
+	var auto_lbl := UITheme.make_label("Connects automatically to the official Physics Arena cloud server.", 14, Color(0.88, 0.96, 1.0), 2)
+	scard.add_child(auto_lbl)
+	var s_top_row := HBoxContainer.new(); s_top_row.add_theme_constant_override("separation", 8)
+	var ping_btn := Button.new(); ping_btn.text = "CHECK / WAKE SERVER"
+	UITheme.style_button(ping_btn, UITheme.COL_GOLD, 10, 14)
+	ping_btn.pressed.connect(_check_server_health)
+	s_top_row.add_child(ping_btn)
+	var dev_toggle := CheckButton.new(); dev_toggle.text = "Developer / LAN Settings"
+	s_top_row.add_child(dev_toggle)
+	scard.add_child(s_top_row)
+
+	var dev_box := VBoxContainer.new()
+	dev_box.add_theme_constant_override("separation", 6)
+	dev_box.visible = false
+	dev_box.add_child(UITheme.make_label("Custom WebSocket URL (LAN / Testing Only):", 13, Color(0.82, 0.90, 1.0), 2))
 	_server_input = UITheme.make_line_edit("wss://your-server.onrender.com/ws", str(SaveSystem.data.get("server_url", GameConfig.DEFAULT_SERVER_URL)))
-	scard.add_child(_server_input)
+	dev_box.add_child(_server_input)
 	var srow := HBoxContainer.new(); srow.add_theme_constant_override("separation", 8)
 	for pr in GameConfig.SERVER_PRESETS:
 		var pb := Button.new(); pb.text = pr["label"]
-		UITheme.style_button(pb, Color(0.22, 0.38, 0.56), 10, 13)
+		UITheme.style_button(pb, Color(0.22, 0.38, 0.56), 10, 12)
 		var url: String = pr["url"]
 		pb.pressed.connect(func(): _server_input.text = url)
 		srow.add_child(pb)
-	var ping_btn := Button.new(); ping_btn.text = "CHECK / WAKE SERVER"
-	UITheme.style_button(ping_btn, UITheme.COL_GOLD, 10, 13)
-	ping_btn.pressed.connect(_check_server_health)
-	srow.add_child(ping_btn)
-	scard.add_child(srow)
-	_test_lbl = UITheme.make_label("Note: Free cloud tiers may sleep when idle. Tap CHECK / WAKE to wake up.", 14, Color(0.86, 0.94, 1.0), 2)
+	dev_box.add_child(srow)
+	scard.add_child(dev_box)
+	dev_toggle.toggled.connect(func(on): dev_box.visible = on)
+
+	_test_lbl = UITheme.make_label("Note: Render Free Tier sleeps after ~15 min idle; first wake-up takes ~30–60s.", 13, Color(0.80, 0.90, 1.0), 2)
 	scard.add_child(_test_lbl)
 	v.add_child(scard)
 

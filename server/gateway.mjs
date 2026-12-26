@@ -27,7 +27,7 @@ function readGodotStatus() {
 
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();
@@ -38,6 +38,10 @@ const server = http.createServer((req, res) => {
   if (urlPath === "/health" || urlPath === "/status" || urlPath === "/") {
     const g = readGodotStatus();
     res.writeHead(200, { "Content-Type": "application/json" });
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
     res.end(
       JSON.stringify({
         ok: true,
@@ -87,3 +91,6 @@ server.on("upgrade", (req, clientSocket, head) => {
 server.listen(PUBLIC_PORT, "0.0.0.0", () => {
   console.log(`[GATEWAY] Listening on :${PUBLIC_PORT} -> Godot ws://${GODOT_HOST}:${GODOT_PORT}`);
 });
+
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+process.on("SIGINT", () => server.close(() => process.exit(0)));

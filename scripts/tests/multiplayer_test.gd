@@ -13,8 +13,11 @@ var moved_dist := 0.0
 var initial_pos := Vector3.ZERO
 var got_init_pos := false
 var got_match_start := false
+var test_reconnect := false
 var did_reconnect := false
 var sent_dc := false
+var snaps_after_rc := 0
+var rc_wait_t := 0.0
 var max_members := 0
 var _t := 0.0
 var _input_t := 0.0
@@ -22,7 +25,7 @@ var _done := false
 var _created := false
 var _joined := false
 var _started := false
-var _timeout := 32.0
+var _timeout := 36.0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -32,7 +35,7 @@ func _ready() -> void:
 		elif a.begins_with("--code-file="): code_file = a.substr(12)
 		elif a.begins_with("--name="): bot_name = a.substr(7)
 		elif a == "--start": start_match = true
-		elif a == "--test-reconnect": did_reconnect = false; sent_dc = false
+		elif a == "--test-reconnect": test_reconnect = true
 	SaveSystem.data["player_name"] = bot_name
 	NetworkManager.connection_state_changed.connect(_on_conn)
 	NetworkManager.room_state_updated.connect(_on_room)
@@ -43,6 +46,10 @@ func _ready() -> void:
 
 func _on_conn(state: String, _detail: String) -> void:
 	if state != "connected":
+		return
+	if sent_dc and not did_reconnect:
+		did_reconnect = true
+		print("[%s] RECONNECTED_WITH_TOKEN" % bot_name)
 		return
 	if role == "host" and not _created:
 		_created = true
@@ -78,6 +85,8 @@ func _on_start(payload: Dictionary) -> void:
 
 func _on_snap(snap: Dictionary) -> void:
 	snaps += 1
+	if did_reconnect:
+		snaps_after_rc += 1
 	var my_id := NetworkManager.get_my_peer_id()
 	for ps in snap.get("pl", []):
 		if int(ps["id"]) == my_id:
@@ -92,9 +101,16 @@ func _process(dt: float) -> void:
 	if _done: return
 	_t += dt
 	if _t > _timeout:
-		print("[%s] TIMEOUT snaps=%d moved=%.2f max_members=%d" % [bot_name, snaps, moved_dist, max_members])
+		print("[%s] TIMEOUT snaps=%d moved=%.2f max_members=%d rc=%s rc_snaps=%d" % [bot_name, snaps, moved_dist, max_members, str(did_reconnect), snaps_after_rc])
 		_done = true
 		get_tree().quit(1)
+		return
+	if test_reconnect and sent_dc and not did_reconnect:
+		rc_wait_t += dt
+		if rc_wait_t >= 1.2:
+			rc_wait_t = -999.0
+			print("[%s] TRIGGERING_TOKEN_RECONNECT" % bot_name)
+			NetworkManager.connect_to_server(url)
 		return
 	if got_match_start and NetworkManager.is_online():
 		_input_t += dt
@@ -102,7 +118,19 @@ func _process(dt: float) -> void:
 			_input_t = 0.0
 			var mv := Vector2(sin(_t * 2.0), cos(_t * 2.0))
 			NetworkManager.send_input.rpc_id(1, mv, false, snaps == 5, snaps == 10, snaps == 15, snaps == 20, snaps == 25)
-		if snaps >= 40 and moved_dist > 0.6:
+		if test_reconnect and not sent_dc and snaps >= 18:
+			sent_dc = true
+			rc_wait_t = 0.0
+			print("[%s] SIMULATING_DISCONNECT at snaps=%d" % [bot_name, snaps])
+			NetworkManager.disconnect_net(false)
+			return
+		if test_reconnect:
+			if did_reconnect and snaps_after_rc >= 18:
+				print("MP_RECONNECT_PASS name=%s snaps=%d rc_snaps=%d moved=%.2f" % [bot_name, snaps, snaps_after_rc, moved_dist])
+				_done = true
+				NetworkManager.disconnect_net()
+				get_tree().quit(0)
+		elif snaps >= 40 and moved_dist > 0.6:
 			print("MP_CLIENT_PASS name=%s snaps=%d moved=%.2f max_members=%d" % [bot_name, snaps, moved_dist, max_members])
 			_done = true
 			NetworkManager.disconnect_net()

@@ -148,6 +148,12 @@ func disconnect_net(clear_intent := true) -> void:
 func is_online() -> bool:
 	return not is_server and not is_offline_sandbox and conn_state == "connected" and multiplayer.multiplayer_peer != null
 
+func leave_room() -> void:
+	_last_room_code = ""
+	current_room = {}
+	if is_online():
+		req_leave_room.rpc_id(1)
+
 func get_my_peer_id() -> int:
 	if is_offline_sandbox or multiplayer.multiplayer_peer == null:
 		return 1
@@ -162,12 +168,13 @@ func _on_connected_to_server() -> void:
 		return
 	_auto_reconnect_timer = 0.0
 	_set_state("connected", "Connected!")
-	if _has_pending:
+	if _last_room_code != "":
+		# Always prefer session-token reconnection when returning to an active room
+		_has_pending = false
+		req_reconnect.rpc_id(1, session_token, build_profile())
+	elif _has_pending:
 		_has_pending = false
 		_pending_after_connect.call()
-	elif _last_room_code != "":
-		# Automatic session token reconnect!
-		req_reconnect.rpc_id(1, session_token, build_profile())
 
 func _on_connection_failed() -> void:
 	if is_server:

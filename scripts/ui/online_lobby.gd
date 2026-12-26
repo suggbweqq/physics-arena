@@ -207,8 +207,7 @@ func _on_event(ev: Dictionary) -> void:
 		AudioManager.play_sfx("countdown")
 
 func _on_leave() -> void:
-	if NetworkManager.is_online():
-		NetworkManager.req_leave_room.rpc_id(1)
+	NetworkManager.leave_room()
 	get_tree().change_scene_to_file("res://scenes/main/main_menu.tscn")
 
 func _notification(what: int) -> void:
