@@ -116,6 +116,11 @@ func _ready() -> void:
 	_check(MapDB.MAPS.size() >= 10, "All 10 original maps present (%d)" % MapDB.MAPS.size())
 	_check(CharacterDB.CHARACTERS.size() >= 12, "All 12 original characters present (%d)" % CharacterDB.CHARACTERS.size())
 	_check(ModeDB.MODES.size() >= 8, "All 8 online game modes present (%d)" % ModeDB.MODES.size())
+	var any_auto_rain := false
+	for md in ModeDB.MODES:
+		if bool(md.get("bomb_rain", false)):
+			any_auto_rain = true
+	_check(not any_auto_rain, "Sky bomb rain is OFF by default in all 8 modes")
 	for m in MapDB.MAPS:
 		var mc := ArenaCollision.new()
 		mc.setup(m["id"])

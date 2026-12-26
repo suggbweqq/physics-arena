@@ -11,10 +11,18 @@ var _join_dialog: PanelContainer
 var _code_input: LineEdit
 var _create_dialog: PanelContainer
 var _selected_map: String = "sky_islands"
-var _selected_mode: String = "bomb_chaos"
+var _selected_mode: String = "lps"
+var _selected_bomb_rain: bool = false
 var _public_chk: CheckButton
+var _rain_chk: CheckButton
+var _sel_summary_lbl: Label
+var _dlg_map_btns: Dictionary = {}
+var _dlg_mode_btns: Dictionary = {}
 
 func _ready() -> void:
+	_selected_map = str(SaveSystem.data.get("sandbox_map", "sky_islands"))
+	_selected_mode = str(SaveSystem.data.get("sandbox_mode", "lps"))
+	_selected_bomb_rain = bool(SaveSystem.data.get("sandbox_bomb_rain", false))
 	NetworkManager.is_offline_sandbox = false
 	_build_3d_backdrop()
 	_build_ui()
@@ -126,17 +134,17 @@ func _build_ui() -> void:
 	root.add_child(dock)
 
 	var btn_practice := Button.new()
-	btn_practice.text = "PRACTICE"
-	btn_practice.custom_minimum_size = Vector2(140, 48)
-	UITheme.style_button(btn_practice, Color(0.32, 0.42, 0.62), 14, 17)
-	btn_practice.pressed.connect(_on_practice)
+	btn_practice.text = "PRACTICE SETUP"
+	btn_practice.custom_minimum_size = Vector2(168, 48)
+	UITheme.style_button(btn_practice, Color(0.32, 0.42, 0.62), 14, 16)
+	btn_practice.pressed.connect(func(): _refresh_create_dialog(); _create_dialog.visible = true)
 	dock.add_child(btn_practice)
 
 	var btn_maps := Button.new()
 	btn_maps.text = "MAPS (10)"
 	btn_maps.custom_minimum_size = Vector2(132, 48)
-	UITheme.style_button(btn_maps, UITheme.COL_GREEN, 14, 17)
-	btn_maps.pressed.connect(func(): _create_dialog.visible = true)
+	UITheme.style_button(btn_maps, UITheme.COL_GREEN, 14, 16)
+	btn_maps.pressed.connect(func(): _refresh_create_dialog(); _create_dialog.visible = true)
 	dock.add_child(btn_maps)
 
 	var btn_chars := Button.new()
@@ -193,22 +201,25 @@ func _build_create_dialog(root: Control) -> void:
 	_create_dialog = PanelContainer.new()
 	_create_dialog.add_theme_stylebox_override("panel", UITheme.make_panel(UITheme.COL_NAVY, 22, UITheme.COL_GREEN, 3))
 	_create_dialog.set_anchors_preset(Control.PRESET_CENTER)
-	_create_dialog.offset_left = -320; _create_dialog.offset_right = 320
-	_create_dialog.offset_top = -230; _create_dialog.offset_bottom = 230
+	_create_dialog.offset_left = -335; _create_dialog.offset_right = 335
+	_create_dialog.offset_top = -246; _create_dialog.offset_bottom = 246
 	_create_dialog.visible = false
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	v.add_child(UITheme.make_label("CREATE ROOM / PICK MAP & MODE", 22, UITheme.COL_GOLD, 4))
+	v.add_theme_constant_override("separation", 7)
+	v.add_child(UITheme.make_label("MATCH SETUP (ONLINE & PRACTICE)", 22, UITheme.COL_GOLD, 4))
+	_sel_summary_lbl = UITheme.make_label("", 13, UITheme.COL_CYAN, 2)
+	v.add_child(_sel_summary_lbl)
 
 	v.add_child(UITheme.make_label("Map (10 Maps):", 14, Color(0.85, 0.92, 1.0), 2))
 	var map_row := GridContainer.new(); map_row.columns = 5
 	map_row.add_theme_constant_override("h_separation", 5); map_row.add_theme_constant_override("v_separation", 5)
 	for m in MapDB.MAPS:
 		var mb := Button.new(); mb.text = m["name"].to_upper(); mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(mb, m["accent"], 9, 10)
 		var mid: String = m["id"]
-		mb.pressed.connect(func(): _selected_map = mid; SaveSystem.data["sandbox_map"] = mid; _status_lbl.text = "Selected map: " + m["name"])
+		UITheme.style_button(mb, m["accent"], 9, 10)
+		mb.pressed.connect(func(): _selected_map = mid; _refresh_create_dialog())
 		map_row.add_child(mb)
+		_dlg_map_btns[mid] = mb
 	v.add_child(map_row)
 
 	v.add_child(UITheme.make_label("Mode (8 Modes):", 14, Color(0.85, 0.92, 1.0), 2))
@@ -216,25 +227,36 @@ func _build_create_dialog(root: Control) -> void:
 	mode_row.add_theme_constant_override("h_separation", 5); mode_row.add_theme_constant_override("v_separation", 5)
 	for md in ModeDB.MODES:
 		var mdb := Button.new(); mdb.text = md["short_name"]; mdb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(mdb, md["color"], 9, 10)
 		var mdid: String = md["id"]
+		UITheme.style_button(mdb, md["color"], 9, 10)
 		mode_row.add_child(mdb)
-		mdb.pressed.connect(func(): _selected_mode = mdid; _status_lbl.text = "Selected mode: " + md["name"])
+		mdb.pressed.connect(func(): _selected_mode = mdid; _refresh_create_dialog())
+		_dlg_mode_btns[mdid] = mdb
 	v.add_child(mode_row)
 
+	var opt_row := HBoxContainer.new(); opt_row.add_theme_constant_override("separation", 18)
+	_rain_chk = CheckButton.new()
+	_rain_chk.text = "Sky Bomb Rain (OFF by default)"
+	_rain_chk.button_pressed = _selected_bomb_rain
+	_rain_chk.toggled.connect(func(on): _selected_bomb_rain = on; _refresh_create_dialog())
+	opt_row.add_child(_rain_chk)
+
 	_public_chk = CheckButton.new()
-	_public_chk.text = "Public Room (visible to Quick Match)"
+	_public_chk.text = "Public Room"
 	_public_chk.button_pressed = true
-	v.add_child(_public_chk)
+	opt_row.add_child(_public_chk)
+	v.add_child(opt_row)
 
 	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10)
 	var ok := Button.new(); ok.text = "CREATE ONLINE"; ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_button(ok, UITheme.COL_GREEN, 14, 16)
 	ok.pressed.connect(_on_create_submit)
-	var prac := Button.new(); prac.text = "PRACTICE MAP"; prac.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var prac := Button.new(); prac.text = "START PRACTICE"; prac.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_button(prac, UITheme.COL_ORANGE, 14, 16)
 	prac.pressed.connect(func():
 		SaveSystem.data["sandbox_map"] = _selected_map
+		SaveSystem.data["sandbox_mode"] = _selected_mode
+		SaveSystem.data["sandbox_bomb_rain"] = _selected_bomb_rain
 		SaveSystem.save()
 		_create_dialog.visible = false
 		_on_practice()
@@ -246,6 +268,19 @@ func _build_create_dialog(root: Control) -> void:
 	v.add_child(row)
 	_create_dialog.add_child(v)
 	root.add_child(_create_dialog)
+	_refresh_create_dialog()
+
+func _refresh_create_dialog() -> void:
+	if not _sel_summary_lbl: return
+	var mp := MapDB.get_map(_selected_map)
+	var md := ModeDB.get_mode(_selected_mode)
+	_sel_summary_lbl.text = "Selected: %s  •  %s  •  Sky Bomb Rain: %s" % [mp["name"], md["short_name"], "ON" if _selected_bomb_rain else "OFF"]
+	for k in _dlg_map_btns.keys():
+		_dlg_map_btns[k].modulate = Color(1, 1, 1) if k == _selected_map else Color(0.62, 0.66, 0.74)
+	for k in _dlg_mode_btns.keys():
+		_dlg_mode_btns[k].modulate = Color(1, 1, 1) if k == _selected_mode else Color(0.62, 0.66, 0.74)
+	if _rain_chk:
+		_rain_chk.set_pressed_no_signal(_selected_bomb_rain)
 
 func _on_quick_match() -> void:
 	var url := str(SaveSystem.data.get("server_url", GameConfig.DEFAULT_SERVER_URL))
@@ -259,8 +294,9 @@ func _on_create_submit() -> void:
 	var pub := _public_chk.button_pressed
 	var mp := _selected_map
 	var md := _selected_mode
+	var br := _selected_bomb_rain
 	NetworkManager.connect_to_server(url, func():
-		NetworkManager.req_create_room.rpc_id(1, NetworkManager.build_profile(), pub, mp, md)
+		NetworkManager.req_create_room.rpc_id(1, NetworkManager.build_profile(), pub, mp, md, br)
 	)
 
 func _on_join_submit() -> void:

@@ -32,14 +32,19 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 	var m := MapDB.get_map(map_id)
 	var shadows_on := bool(SaveSystem.data.get("shadows_enabled", true))
 
-	# Balanced GL Compatibility lighting (prevents overexposed white blowout on Android!)
+	# Upgraded Stylized Skybox & Balanced GL Compatibility Lighting
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = m["sky_top"]
 	sky_mat.sky_horizon_color = m["sky_horizon"]
-	sky_mat.ground_horizon_color = m["sky_horizon"].darkened(0.18)
-	sky_mat.ground_bottom_color = m["sky_top"].darkened(0.45)
+	sky_mat.sky_curve = 0.22
+	sky_mat.sky_energy_multiplier = 0.88
+	sky_mat.ground_horizon_color = m["sky_horizon"].darkened(0.24)
+	sky_mat.ground_bottom_color = m["sky_top"].darkened(0.52)
+	sky_mat.ground_curve = 0.14
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sun_curve = 0.08
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -52,9 +57,12 @@ func build_map(map_id: String, collision: ArenaCollision, world_env: WorldEnviro
 	world_env.environment = env
 
 	sun.light_color = m["sun_color"]
-	sun.light_energy = clampf(float(m["sun_energy"]), 0.62, 0.90)
+	sun.light_energy = clampf(float(m["sun_energy"]), 0.62, 0.88)
 	sun.shadow_enabled = shadows_on
-	sun.rotation_degrees = Vector3(-48, 36, 0)
+	sun.rotation_degrees = Vector3(-42, 34, 0)
+
+	# Stylized celestial body (sun/moon/ringed planet) for rich sky depth
+	_build_sky_backdrop(m["theme"])
 
 	# 1. Static platforms matching ArenaCollision
 	for plat in collision.platforms:
@@ -404,19 +412,70 @@ func _add_palm_tree(pos: Vector3) -> void:
 		tree.add_child(leaf)
 	add_child(tree)
 
+func _build_sky_backdrop(theme: String) -> void:
+	# Glowing distant sun / moon / ringed planet positioned cleanly in background sky
+	var body := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 5.2 if theme == "space" else 4.2
+	sp.height = sp.radius * 2.0
+	body.mesh = sp
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	match theme:
+		"volcano": bmat.albedo_color = Color(1.0, 0.42, 0.16)
+		"neon": bmat.albedo_color = Color(0.84, 0.48, 1.0)
+		"ice": bmat.albedo_color = Color(0.84, 0.93, 1.0)
+		"space": bmat.albedo_color = Color(0.46, 0.66, 0.98)
+		"sunset": bmat.albedo_color = Color(1.0, 0.78, 0.34)
+		_: bmat.albedo_color = Color(1.0, 0.90, 0.56)
+	body.material_override = bmat
+	body.position = Vector3(-28.0, 24.0, -56.0)
+	add_child(body)
+	if theme == "space":
+		var pring := MeshInstance3D.new()
+		var ptm := TorusMesh.new(); ptm.inner_radius = 6.8; ptm.outer_radius = 9.0
+		pring.mesh = ptm
+		var prmat := StandardMaterial3D.new(); prmat.albedo_color = Color(0.88, 0.72, 0.48, 0.85)
+		prmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		prmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pring.material_override = prmat
+		pring.position = body.position
+		pring.rotation_degrees = Vector3(68, 22, 18)
+		add_child(pring)
+	# Distant low-poly horizon mountain/island silhouettes on open-air maps
+	if theme in ["sunny", "pirate", "jungle", "desert", "ice"]:
+		var hcol := Color(0.24, 0.46, 0.48) if theme in ["sunny", "pirate"] else (Color(0.18, 0.38, 0.28) if theme == "jungle" else (Color(0.54, 0.40, 0.26) if theme == "desert" else Color(0.40, 0.56, 0.74)))
+		var hmat := StandardMaterial3D.new()
+		hmat.albedo_color = hcol
+		hmat.roughness = 0.95
+		for i in range(10):
+			var a := i * TAU / 10.0 + 0.18
+			var mt := MeshInstance3D.new()
+			var mc := CylinderMesh.new()
+			mc.top_radius = randf_range(0.8, 2.4)
+			mc.bottom_radius = randf_range(7.0, 12.0)
+			mc.height = randf_range(8.0, 16.0)
+			mc.radial_segments = 7
+			mt.mesh = mc; mt.material_override = hmat
+			mt.position = Vector3(cos(a) * 62.0, 0.5, sin(a) * 62.0)
+			add_child(mt)
+
 func _add_cloud_puff(pos: Vector3, col: Color, s: float) -> void:
 	var cloud := Node3D.new()
 	cloud.position = pos
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
-	mat.roughness = 0.92
-	for off in [Vector3(0, 0, 0), Vector3(-s * 0.55, -0.2, 0.2), Vector3(s * 0.55, -0.2, -0.1)]:
+	mat.roughness = 0.94
+	var under_mat := StandardMaterial3D.new()
+	under_mat.albedo_color = col.darkened(0.16)
+	under_mat.roughness = 0.96
+	for off in [Vector3(0, 0, 0), Vector3(-s * 0.55, -0.22, 0.2), Vector3(s * 0.55, -0.22, -0.1), Vector3(0.15, 0.32, 0.0)]:
 		var puff := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = s * 0.52
-		sm.height = s * 0.78
+		sm.radius = s * 0.50
+		sm.height = s * 0.72
 		puff.mesh = sm
-		puff.material_override = mat
+		puff.material_override = under_mat if off.y < 0.0 else mat
 		puff.position = off
 		cloud.add_child(puff)
 	add_child(cloud)

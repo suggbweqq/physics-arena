@@ -11,6 +11,9 @@ var data := {
 	"character_id": "nova_titan",
 	"color_index": 0,
 	"accessory_id": "none",
+	"sandbox_map": "sky_islands",
+	"sandbox_mode": "lps",
+	"sandbox_bomb_rain": false,
 	"server_url": GameConfig.DEFAULT_SERVER_URL,
 	"graphics_preset": "medium", # low, medium, high, ultra
 	"resolution_scale": 0.9,

@@ -53,7 +53,7 @@ func _on_conn(state: String, _detail: String) -> void:
 		return
 	if role == "host" and not _created:
 		_created = true
-		NetworkManager.req_create_room.rpc_id(1, NetworkManager.build_profile(), true, "sky_islands", "bomb_chaos")
+		NetworkManager.req_create_room.rpc_id(1, NetworkManager.build_profile(), true, "sky_islands", "bomb_chaos", false)
 	elif (role == "join" or role == "capacity") and not _joined:
 		_joined = true
 		if code == "" and code_file != "" and FileAccess.file_exists(code_file):

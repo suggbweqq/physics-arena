@@ -10,6 +10,7 @@ var _ready_btn: Button
 var _start_btn: Button
 var _map_btns: Dictionary = {}
 var _mode_btns: Dictionary = {}
+var _rain_toggle_btn: Button
 var _countdown_lbl: Label
 
 func _ready() -> void:
@@ -93,7 +94,7 @@ func _ready() -> void:
 		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_button(mb, m["accent"], 10, 12)
 		var mid_id: String = m["id"]
-		mb.pressed.connect(func(): _host_set_settings(mid_id, str(NetworkManager.current_room.get("mode_id", "lps"))))
+		mb.pressed.connect(func(): _host_set_settings(mid_id, str(NetworkManager.current_room.get("mode_id", "lps")), bool(NetworkManager.current_room.get("bomb_rain", false))))
 		mg.add_child(mb)
 		_map_btns[mid_id] = mb
 	cv.add_child(mg)
@@ -109,13 +110,21 @@ func _ready() -> void:
 		mdb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_button(mdb, md["color"], 10, 12)
 		var md_id: String = md["id"]
-		mdb.pressed.connect(func(): _host_set_settings(str(NetworkManager.current_room.get("map_id", "sky_islands")), md_id))
+		mdb.pressed.connect(func(): _host_set_settings(str(NetworkManager.current_room.get("map_id", "sky_islands")), md_id, bool(NetworkManager.current_room.get("bomb_rain", false))))
 		mdg.add_child(mdb)
 		_mode_btns[md_id] = mdb
 	cv.add_child(mdg)
 	_mode_info_lbl = UITheme.make_label("", 12, Color(0.86, 0.92, 1.0), 2)
 	_mode_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cv.add_child(_mode_info_lbl)
+	_rain_toggle_btn = Button.new()
+	_rain_toggle_btn.text = "SKY BOMB RAIN: OFF"
+	UITheme.style_button(_rain_toggle_btn, Color(0.30, 0.36, 0.50), 10, 13)
+	_rain_toggle_btn.pressed.connect(func():
+		var cur_r := bool(NetworkManager.current_room.get("bomb_rain", false))
+		_host_set_settings(str(NetworkManager.current_room.get("map_id", "sky_islands")), str(NetworkManager.current_room.get("mode_id", "lps")), not cur_r)
+	)
+	cv.add_child(_rain_toggle_btn)
 	cfg_scroll.add_child(cv)
 	cfg_panel.add_child(cfg_scroll)
 	mid.add_child(cfg_panel)
@@ -149,9 +158,9 @@ func _ready() -> void:
 	NetworkManager.match_event_received.connect(_on_event)
 	_refresh(NetworkManager.current_room)
 
-func _host_set_settings(map_id: String, mode_id: String) -> void:
+func _host_set_settings(map_id: String, mode_id: String, bomb_rain: bool = false) -> void:
 	if NetworkManager.is_online():
-		NetworkManager.req_update_room_settings.rpc_id(1, map_id, mode_id)
+		NetworkManager.req_update_room_settings.rpc_id(1, map_id, mode_id, bomb_rain)
 
 func _refresh(st: Dictionary) -> void:
 	if st.is_empty():
@@ -159,6 +168,7 @@ func _refresh(st: Dictionary) -> void:
 	var code := str(st.get("code", "------"))
 	var map_id := str(st.get("map_id", "sky_islands"))
 	var mode_id := str(st.get("mode_id", "lps"))
+	var rain_on := bool(st.get("bomb_rain", false))
 	var host_id := int(st.get("host_peer", 0))
 	var my_id := NetworkManager.get_my_peer_id()
 	var is_host := host_id == my_id
@@ -167,6 +177,10 @@ func _refresh(st: Dictionary) -> void:
 	_code_lbl.text = "ROOM: %s" % code
 	_map_info_lbl.text = MapDB.get_map(map_id)["desc"]
 	_mode_info_lbl.text = ModeDB.get_mode(mode_id)["desc"]
+	if _rain_toggle_btn:
+		_rain_toggle_btn.text = "SKY BOMB RAIN: %s" % ("ON" if rain_on else "OFF")
+		_rain_toggle_btn.disabled = not is_host
+		UITheme.style_button(_rain_toggle_btn, UITheme.COL_ORANGE if rain_on else Color(0.30, 0.36, 0.50), 10, 13)
 
 	for k in _map_btns.keys():
 		_map_btns[k].disabled = not is_host

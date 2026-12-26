@@ -14,13 +14,13 @@ signal ping_updated(rtt_ms: int)
 # Server-side signals (consumed by server_main.gd)
 signal srv_peer_connected(peer_id: int)
 signal srv_peer_disconnected(peer_id: int)
-signal srv_req_create_room(peer_id: int, profile: Dictionary, is_public: bool, map_id: String, mode_id: String)
+signal srv_req_create_room(peer_id: int, profile: Dictionary, is_public: bool, map_id: String, mode_id: String, bomb_rain: bool)
 signal srv_req_join_room(peer_id: int, code: String, profile: Dictionary)
 signal srv_req_quick_match(peer_id: int, profile: Dictionary)
 signal srv_req_reconnect(peer_id: int, token: String, profile: Dictionary)
 signal srv_req_leave_room(peer_id: int)
 signal srv_req_toggle_ready(peer_id: int)
-signal srv_req_update_settings(peer_id: int, map_id: String, mode_id: String)
+signal srv_req_update_settings(peer_id: int, map_id: String, mode_id: String, bomb_rain: bool)
 signal srv_req_start_match(peer_id: int)
 signal srv_req_rematch(peer_id: int)
 signal srv_input_received(peer_id: int, inp: Dictionary)
@@ -226,9 +226,9 @@ func _notification(what: int) -> void:
 # Client -> Server RPCs
 # ---------------------------------------------------------------------------
 @rpc("any_peer", "reliable")
-func req_create_room(profile: Dictionary, is_public: bool, map_id: String, mode_id: String) -> void:
+func req_create_room(profile: Dictionary, is_public: bool, map_id: String, mode_id: String, bomb_rain: bool = false) -> void:
 	if is_server:
-		srv_req_create_room.emit(multiplayer.get_remote_sender_id(), profile, is_public, map_id, mode_id)
+		srv_req_create_room.emit(multiplayer.get_remote_sender_id(), profile, is_public, map_id, mode_id, bomb_rain)
 
 @rpc("any_peer", "reliable")
 func req_join_room(code: String, profile: Dictionary) -> void:
@@ -256,9 +256,9 @@ func req_toggle_ready() -> void:
 		srv_req_toggle_ready.emit(multiplayer.get_remote_sender_id())
 
 @rpc("any_peer", "reliable")
-func req_update_room_settings(map_id: String, mode_id: String) -> void:
+func req_update_room_settings(map_id: String, mode_id: String, bomb_rain: bool = false) -> void:
 	if is_server:
-		srv_req_update_settings.emit(multiplayer.get_remote_sender_id(), map_id, mode_id)
+		srv_req_update_settings.emit(multiplayer.get_remote_sender_id(), map_id, mode_id, bomb_rain)
 
 @rpc("any_peer", "reliable")
 func req_start_match() -> void:

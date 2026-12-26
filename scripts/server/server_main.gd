@@ -22,6 +22,7 @@ class RoomState:
 	var host_peer: int = 0
 	var map_id: String = "sky_islands"
 	var mode_id: String = "lps"
+	var bomb_rain_enabled: bool = false
 	var phase: String = "lobby" # lobby, countdown, playing, results
 	var countdown: float = 0.0
 	var match_time: float = 0.0
@@ -134,7 +135,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	else:
 		_remove_member_from_room(r, peer_id)
 
-func _on_create_room(peer_id: int, raw_profile: Dictionary, is_public: bool, map_id: String, mode_id: String) -> void:
+func _on_create_room(peer_id: int, raw_profile: Dictionary, is_public: bool, map_id: String, mode_id: String, bomb_rain: bool = false) -> void:
 	if not _check_rate(peer_id): return
 	_leave_if_in_room(peer_id)
 	var r := RoomState.new()
@@ -143,9 +144,10 @@ func _on_create_room(peer_id: int, raw_profile: Dictionary, is_public: bool, map
 	r.host_peer = peer_id
 	r.map_id = MapDB.get_map(map_id)["id"]
 	r.mode_id = ModeDB.get_mode(mode_id)["id"]
+	r.bomb_rain_enabled = bomb_rain
 	rooms[r.code] = r
 	_add_member_to_room(r, peer_id, _sanitize_profile(raw_profile))
-	print("[SERVER] Room created %s (public=%s map=%s mode=%s) by %d" % [r.code, str(is_public), r.map_id, r.mode_id, peer_id])
+	print("[SERVER] Room created %s (public=%s map=%s mode=%s bomb_rain=%s) by %d" % [r.code, str(is_public), r.map_id, r.mode_id, str(r.bomb_rain_enabled), peer_id])
 	_broadcast_room_state(r)
 
 func _on_join_room(peer_id: int, code: String, raw_profile: Dictionary) -> void:
@@ -172,7 +174,7 @@ func _on_quick_match(peer_id: int, raw_profile: Dictionary) -> void:
 		if r.is_public and r.phase == "lobby" and r.members.size() < GameConfig.MAX_ROOM_PLAYERS:
 			_on_join_room(peer_id, code, raw_profile)
 			return
-	_on_create_room(peer_id, raw_profile, true, "sky_islands", "bomb_chaos")
+	_on_create_room(peer_id, raw_profile, true, "sky_islands", "lps", false)
 
 func _on_reconnect(new_peer_id: int, token: String, raw_profile: Dictionary) -> void:
 	if not token_to_room.has(token):
@@ -219,12 +221,13 @@ func _on_toggle_ready(peer_id: int) -> void:
 	r.members[peer_id]["ready"] = not bool(r.members[peer_id]["ready"])
 	_broadcast_room_state(r)
 
-func _on_update_settings(peer_id: int, map_id: String, mode_id: String) -> void:
+func _on_update_settings(peer_id: int, map_id: String, mode_id: String, bomb_rain: bool = false) -> void:
 	if not _check_rate(peer_id) or not peer_to_room.has(peer_id): return
 	var r: RoomState = rooms[peer_to_room[peer_id]]
 	if r.host_peer != peer_id or r.phase != "lobby": return
 	r.map_id = MapDB.get_map(map_id)["id"]
 	r.mode_id = ModeDB.get_mode(mode_id)["id"]
+	r.bomb_rain_enabled = bomb_rain
 	_broadcast_room_state(r)
 
 func _on_start_match(peer_id: int) -> void:
@@ -330,6 +333,7 @@ func _broadcast_room_state(r: RoomState) -> void:
 		"host_peer": r.host_peer,
 		"map_id": r.map_id,
 		"mode_id": r.mode_id,
+		"bomb_rain": r.bomb_rain_enabled,
 		"phase": r.phase,
 		"countdown": r.countdown,
 		"members": mem_list,
@@ -491,16 +495,16 @@ func _step_room_match(r: RoomState, dt: float) -> void:
 					a.vel -= n * imp
 					b.vel += n * imp
 
-	# 3. Mode-specific logic
+	# 3. Mode-specific logic (Sky bomb rain is strictly opt-in via r.bomb_rain_enabled!)
 	if bool(mode.get("party_events", false)):
 		r.party_phase_timer -= dt
 		if r.party_phase_timer <= 0.0:
 			r.party_phase_timer = 20.0
 			r.party_event_idx = (r.party_event_idx + 1) % 3
-			var labels := ["BOMB RAIN!", "CROWN RUSH!", "TURBO CHAOS!"]
+			var labels := ["SPEED SURGE!" if not r.bomb_rain_enabled else "BOMB RAIN!", "CROWN RUSH!", "TURBO CHAOS!"]
 			_broadcast_event(r, {"t": "toast", "msg": labels[r.party_event_idx]})
 
-	if bool(mode["bomb_rain"]) or (bool(mode.get("party_events", false)) and r.party_event_idx == 0):
+	if r.bomb_rain_enabled:
 		r.bomb_rain_timer -= dt
 		var min_gap := 0.95
 		var max_gap := 1.85

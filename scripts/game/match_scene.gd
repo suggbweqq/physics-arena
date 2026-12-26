@@ -20,6 +20,10 @@ var _models: Dictionary = {}       # peer_id -> CharacterModel
 var _item_meshes: Dictionary = {}  # item_id -> Node3D
 var _sandbox_items: Array = []     # Array[ThrowableItem] (offline practice only)
 var _sandbox_item_id: int = 1
+var _sandbox_bomb_rain: bool = false
+var _sandbox_rain_timer: float = 2.0
+var _sandbox_king_timer: float = 14.0
+var _sandbox_king_idx: int = 0
 var _match_time: float = 0.0
 var _time_left: float = 150.0
 var _match_active: bool = true
@@ -63,12 +67,25 @@ func _setup_scene_nodes() -> void:
 
 func _setup_offline_sandbox() -> void:
 	_map_id = str(SaveSystem.data.get("sandbox_map", "sky_islands"))
-	_mode_id = "bomb_chaos"
+	_mode_id = str(SaveSystem.data.get("sandbox_mode", "lps"))
+	_sandbox_bomb_rain = bool(SaveSystem.data.get("sandbox_bomb_rain", false))
+	var mode := ModeDB.get_mode(_mode_id)
 	_collision.setup(_map_id)
 	_map_builder.build_map(_map_id, _collision, _world_env, _sun)
-	_hud.set_mode_label("PRACTICE SANDBOX")
+	_hud.set_mode_label("PRACTICE: " + str(mode["short_name"]))
 	_hud.set_ping_text("OFFLINE PRACTICE", Color(1.0, 0.86, 0.32))
-	_hud.show_toast("PRACTICE MODE — Test physics & abilities!", 2.6)
+	var rain_txt := "ON" if _sandbox_bomb_rain else "OFF"
+	_hud.show_toast("%s • %s • Bomb Rain: %s" % [MapDB.get_map(_map_id)["name"], mode["short_name"], rain_txt], 2.8)
+
+	var kpts: Array = _collision.map_data.get("king_points", [Vector3.ZERO])
+	_king_pos = kpts[0]
+	_map_builder.set_king_zone(bool(mode["king_zone"]), _king_pos)
+	_map_builder.set_soccer_goals(bool(mode.get("soccer_ball", false)))
+	if bool(mode.get("soccer_ball", false)):
+		var ball := ThrowableItem.new()
+		ball.setup(_sandbox_item_id, "ball", 0, Vector3(0, 3.0, 0), Vector3.ZERO)
+		_sandbox_item_id += 1
+		_sandbox_items.append(ball)
 
 	var my_char := str(SaveSystem.data.get("character_id", "nova_titan"))
 	var my_col := int(SaveSystem.data.get("color_index", 0))
@@ -156,6 +173,41 @@ func _physics_process(dt: float) -> void:
 				me.respawn_at(_collision.get_spawn(0))
 				_hud.show_toast("RING OUT! Respawned", 1.2)
 				AudioManager.play_sfx("ko")
+		# Optional Sky Bomb Rain in Practice (OFF by default!)
+		if _sandbox_bomb_rain:
+			_sandbox_rain_timer -= dt
+			if _sandbox_rain_timer <= 0.0 and _sandbox_items.size() < GameConfig.MAX_THROWABLES_PER_ROOM:
+				_sandbox_rain_timer = randf_range(1.3, 2.2)
+				var rain_it := ThrowableItem.new()
+				rain_it.setup(_sandbox_item_id, ["bomb", "bounce", "sticky", "freeze"][_sandbox_item_id % 4], 0, Vector3(randf_range(-8.5, 8.5), 11.0, randf_range(-8.5, 8.5)), Vector3(randf_range(-1.0, 1.0), -2.0, randf_range(-1.0, 1.0)))
+				_sandbox_item_id += 1
+				_sandbox_items.append(rain_it)
+		# Practice mode objectives (King Zone / Race Checkpoints / Soccer Ball kick)
+		var p_mode := ModeDB.get_mode(_mode_id)
+		if bool(p_mode["king_zone"]):
+			_sandbox_king_timer -= dt
+			if _sandbox_king_timer <= 0.0:
+				_sandbox_king_timer = 12.0 if bool(p_mode.get("race_checkpoints", false)) else 18.0
+				var kpts: Array = _collision.map_data.get("king_points", [Vector3.ZERO])
+				_sandbox_king_idx = (_sandbox_king_idx + 1) % kpts.size()
+				_king_pos = kpts[_sandbox_king_idx]
+				_map_builder.set_king_zone(true, _king_pos)
+				_hud.show_toast("ZONE MOVED!", 1.2)
+			if me and me.pos.distance_to(_king_pos) <= 3.15 and int(round(_match_time * 10.0)) % 5 == 0:
+				me.score += 1
+		if bool(p_mode.get("soccer_ball", false)) and me:
+			for raw_b in _sandbox_items:
+				var sb: ThrowableItem = raw_b
+				if sb.kind != "ball": continue
+				var bdiff := sb.pos - me.pos
+				if bdiff.length() < 1.95:
+					var bdir := Vector3(bdiff.x, 0.25, bdiff.z).normalized()
+					sb.vel = bdir * 13.5 + Vector3(0, 4.2, 0)
+					AudioManager.play_sfx("bounce")
+				if absf(sb.pos.x) > 10.5 and absf(sb.pos.z) < 4.5:
+					me.score += 1
+					_hud.show_toast("GOAL!", 1.6)
+					sb.pos = Vector3(0, 3.2, 0); sb.vel = Vector3.ZERO
 		# Step sandbox items
 		var snaps := []
 		var i := _sandbox_items.size() - 1
